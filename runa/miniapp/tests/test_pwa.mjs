@@ -37,9 +37,9 @@ console.log('\n=== 2б. сайт на главной (index.html) ===');
 {
   const land = read('index.html'), csp = metaCsp(land);
   ok('сайт: свой meta-CSP без внешних адресов, кроме журнала на входе', !!csp && !/https?:\/\/(?!api\.lowvisibility\.net)/.test(csp) && /default-src 'none'/.test(csp));
-  const outLinks = /<a href="https:\/\/(www\.torproject\.org|play\.google\.com|apps\.apple\.com)\/[^"]*" rel="noopener noreferrer" target="_blank">/g;   // переходы, а не загрузка
+  const outLinks = /<a href="https:\/\/(www\.torproject\.org|play\.google\.com|apps\.apple\.com|github\.com)\/[^"]*" rel="noopener noreferrer" target="_blank">/g;   // переходы, а не загрузка
   ok('сайт: ничего не грузит с чужих серверов', !/(src|href)="https?:\/\//.test(land.replace(/href="https:\/\/api\.lowvisibility\.net\/(r\/journal|dl\/[\w.-]+)"/g, '').replace(outLinks, '').replace(/href="http:\/\/runa5sgyybv5ej54r5pjviuaye4mnbde5f3ot5vvq2mwokt2pd5ah5id\.onion"/g, '')));
-  ok('сайт: чужие ссылки — только на tor browser, onion browser и магазины, без referrer', (land.match(/href="https:\/\/(?!api\.lowvisibility\.net)[^"]+"/g) || []).length === (land.match(outLinks) || []).length);
+  ok('сайт: чужие ссылки — только на tor browser, onion browser, магазины и github, без referrer', (land.match(/href="https:\/\/(?!api\.lowvisibility\.net)[^"]+"/g) || []).length === (land.match(outLinks) || []).length);
   ok('сайт: шрифты из своей папки', /href="\.\/fonts\/fonts\.css/.test(land));
   ok('сайт: приглашения (#i=, #t=), маскировка (?m=) и вернувшиеся люди уходят в приложение', /location\.replace\('app\.html'\+q\+h\)/.test(land) && /\^#\[a-z\]\+=/.test(land) && /\^runa_/.test(land));
   ok('сайт: кнопка веб-версии ведёт в app.html', /<a class="btn[^"]*" href="app\.html">/.test(land));
