@@ -1,0 +1,54 @@
+ОБНОВЛЕНИЕ 2026-11-02: сайт теперь раздаёт САМ СЕРВЕР (caddy, /var/www/runa) по адресу https://85-192-26-29.sslip.io/
+  • выкладка сайта: залить файлы в /root/runa-v4/site и  bash /root/deploy-site.sh  (копия: server/deploy-site.sh);
+  • Cloudflare (шаг 5, deploy.sh) — теперь только запасной вариант;
+  • setup-turn.sh в этой папке обновлён и раздачу сайта не затирает. Старую копию на сервере НЕ запускать.
+
+runa v4 — «скрыть ip» через свой ретранслятор (coturn) на VPS
+===============================================================
+
+Состав:
+  site/            — то, что уходит в Cloudflare (index.html, session.html, sw.js, _headers, build.sh…)
+  turn/            — то, что ставится на VPS (coturn, выдача паролей, https, проверка)
+  deploy.sh        — выкладка site в Cloudflare с VPS
+  ЧИТАЙ-МЕНЯ.txt   — этот файл
+
+Всё делается на VPS (aeza) через Termius. Домен покупать не нужно: адрес вида
+1-2-3-4.sslip.io работает как бесплатный домен для https.
+
+ШАГ 1. Загрузи runa-v4.zip на сервер: Termius → SFTP → в папку /root.
+ШАГ 2. На сервере:
+    apt-get update && apt-get install -y unzip nodejs npm
+    cd /root && unzip -o runa-v4.zip && cd runa-v4
+ШАГ 3. Собери библиотеки (один раз):
+    cd site && sh build.sh && cd ..
+    ждём строку «сборка проверена ✓»
+ШАГ 4. Поставь ретранслятор:
+    bash turn/setup-turn.sh
+    ждём «ВСЁ РАБОТАЕТ ✓». Скрипт сам правит site/ (turn-config.json и CSP).
+    Если в панели aeza есть файрвол — открой 80/tcp, 443/tcp, 3478/udp+tcp, 49152-65535/udp.
+ШАГ 5. Выложи в Cloudflare:
+    bash deploy.sh
+    (спросит токен: Cloudflare → My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers»;
+     если аккаунтов несколько — добавь перед командой CLOUDFLARE_ACCOUNT_ID=…)
+    Запасной путь: скачай папку site через SFTP и загрузи её в панели Cloudflare, как раньше.
+ШАГ 6. Бот: в /opt/runa/bot.py (или переменной MINIAPP_URL) добавь к адресу ?v=4, затем
+    systemctl restart runa-bot
+ШАГ 7. На обоих телефонах закрой мини-апп смахиванием и открой заново. В «сессия» появится
+    галочка «скрыть мой ip» — у ОБОИХ она должна быть включена. В чате будет написано
+    «через ретранслятор · ip скрыт».
+
+Проверка на сервере во время сессии:
+    bash turn/check-turn.sh              — всё ли работает
+    ss -nu | grep 3478                   — видно подключения обоих телефонов к ретранслятору
+    tcpdump -ni any port 3478 -c 20      — телефоны шлют пакеты серверу, а не друг другу
+
+Обслуживание:
+  • сертификат продлевается сам (caddy);
+  • новая выкладка сайта: поменяй VERSION в site/sw.js (runa-v4 → runa-v5) и снова bash deploy.sh;
+  • сменился ip сервера: bash turn/setup-turn.sh и bash deploy.sh;
+  • сменить секрет: rm /etc/runa-turn/secret && bash turn/setup-turn.sh;
+  • сайт переехал на другой адрес: RUNA_ORIGIN=https://новый-адрес bash turn/setup-turn.sh.
+
+Что ретранслятор видит: ваши ip, время и объём трафика. Содержимое — нет (оно зашифровано
+между телефонами; ретранслятор не знает ключей, а SAS привязан к DTLS-отпечаткам).
+Журналы на сервере отключены.

@@ -1,0 +1,1028 @@
+<!doctype html>
+<html lang="ru" translate="no" spellcheck="false">
+<head>
+<meta name="google" content="notranslate">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#17212b">
+<meta name="description" content="runa — эфемерная p2p-сессия: прямой туннель, пост-квант + double ratchet, маскировка трафика, 10 минут и без следов.">
+<title>runa · сессия</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-viiDv0JxRFy+mDzAAgO4+YgatTTQ+1xDbtOlJ6O7Puk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="runa">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="./theme.css?v=68">
+<script src="./theme.js?v=68"></script>
+<script src="./js/fx.js?v=68"></script>
+<script src="./js/rig.js?v=68"></script>
+<script src="./js/dots.js?v=68"></script>
+<script src="./js/mask.js?v=68"></script>
+<script src="./js/loader.js?v=68"></script>
+<link rel="stylesheet" href="./fonts/fonts.css?v=2">  <!-- локальные шрифты; если их нет, останется системный -->
+<style>
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%;overflow-x:clip}
+  body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--f-body);-webkit-font-smoothing:antialiased;overflow-x:clip}
+  [hidden]{display:none!important}
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:8px}
+  button,input,textarea,select{font:inherit}
+  .wrap{max-width:600px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  /* в чате страница ровно во весь экран: лента прокручивается внутри, а не уезжает за край */
+  .wrap.is-chat{height:100vh;height:100dvh;min-height:0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+
+  header{display:flex;align-items:center;gap:11px;margin-bottom:4px}
+  header .hmark{width:30px;height:33px;flex:none}
+  header h1{margin:0;font-weight:600;font-size:18px;letter-spacing:.3em;text-indent:.3em}
+  header .back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);font-size:13px;text-decoration:none;margin-left:2px;padding:0 8px}
+  header .back:hover{color:var(--ink)}
+  header .tag{margin-left:auto;font:500 11px var(--f-mono);color:var(--muted);border:1px solid var(--hair2);border-radius:20px;padding:4px 11px}
+  .sub{color:var(--muted);font-size:13.5px;margin:10px 0 16px;max-width:48ch;line-height:1.5}
+
+  .status{font-family:var(--f-mono);font-size:12px;color:var(--muted);padding:9px 13px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);margin-bottom:14px}
+  .status.ok{color:var(--good);border-color:var(--good-line)}.status.bad{color:var(--bad);border-color:var(--bad-line)}
+
+  h2{font-size:18px;margin:0 0 4px;font-weight:600}
+  .lead{color:var(--muted);font-size:13.5px;margin:0 0 14px;max-width:52ch;line-height:1.5}
+  .card{background:var(--surface);border:1px solid var(--hair);border-radius:var(--r-lg);padding:18px;margin-bottom:14px}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 7px}
+  /* 16px — иначе iOS приближает страницу при фокусе на поле */
+  textarea,input[type=text]{width:100%;background:var(--raise);color:var(--ink);border:1px solid var(--hair);border-radius:14px;padding:12px 14px;font:inherit;font-size:16px;transition:border-color .15s,background .15s}
+  textarea{font-family:var(--f-mono);line-height:1.4;resize:vertical;min-height:84px;overflow-wrap:anywhere}
+  textarea:focus,input[type=text]:focus{border-color:var(--hair2);background:var(--raise2);outline:none}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;padding:0 20px;border-radius:15px;
+       border:1px solid var(--hair2);background:var(--raise);color:var(--ink);font-weight:600;font-size:15px;cursor:pointer;
+       transition:transform .12s cubic-bezier(.3,.9,.3,1),background .15s,border-color .15s,opacity .15s}
+  .btn:hover{background:var(--raise2)}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+  .btn.primary:hover{background:var(--ink-hover)}
+  .btn:disabled{opacity:.35;cursor:not-allowed;pointer-events:none}
+  .btn.block{width:100%}
+  .btn.sm{min-height:44px;padding:0 15px;font-size:13.5px;font-weight:500;border-radius:12px}
+  .btn.ghost{background:transparent;color:var(--muted)}
+  .btn.danger{border-color:var(--danger-line);color:var(--bad);background:transparent}
+  .btn.danger:hover{border-color:var(--bad);background:var(--danger-hover)}
+  .btn.icon{min-height:48px;width:48px;padding:0;flex:none;border-radius:14px}
+  .btn.icon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .row .btn{flex:1 1 auto;min-width:0}
+  .row .btn.fit{flex:0 0 auto}
+  .err{color:var(--bad);font-size:13.5px;margin:10px 0 0;line-height:1.5}
+  .hint{color:var(--muted);font-size:12.5px;margin:8px 0 0;line-height:1.45}
+  .hint.ok{color:var(--good)}.hint.bad{color:var(--bad)}
+
+  .spec{display:flex;gap:11px;align-items:flex-start;font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 16px}
+  .spec .d{width:6px;height:6px;border-radius:50%;background:var(--ink);margin-top:7px;flex:none}
+  .spec b{color:var(--ink);font-weight:600}
+  .chk{display:flex;gap:11px;align-items:flex-start;font-size:14px;color:var(--ink);margin:0 0 14px;cursor:pointer}
+  .chk input{margin-top:2px;flex:none;width:18px;height:18px;accent-color:var(--accent)}
+  .chk span small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.5}
+  .chk.note{cursor:default;padding-left:29px}
+
+  .hero{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:14px 10px 6px}
+  .hero .hero-stk{width:132px;height:132px;display:block}
+  .hero h2{font-size:20px}
+
+  /* сверка SAS */
+  .sas{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;font:600 30px/1.2 var(--f-mono);color:var(--accent);padding:20px 8px;border:1px dashed var(--hair2);border-radius:16px;margin:10px 0 2px;background:var(--raise)}
+  .sas .sg{display:inline-flex;letter-spacing:.03em}
+  .sas i{font-style:normal;display:inline-block;animation:digitIn var(--t-slow) var(--spring) both;animation-delay:calc(var(--d,0)*16ms)}
+  @keyframes digitIn{from{opacity:0;transform:translateY(8px) scale(.92)}to{opacity:1;transform:none}}
+  .sas-done{display:flex;justify-content:center;padding:10px 0 2px}
+  .sas-done svg{width:68px;height:68px;fill:none;stroke:var(--good);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+  .sas-done path{stroke-dasharray:100;stroke-dashoffset:100;animation:drawOk var(--t-slow) var(--ease) forwards}
+  @keyframes drawOk{to{stroke-dashoffset:0}}
+
+  /* чат */
+  #chat{flex:1;display:flex;flex-direction:column;min-height:0}
+  .timerbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+  .pill{display:inline-flex;align-items:center;gap:8px;font:500 12.5px var(--f-mono);color:var(--good);border:1px solid var(--good-line);border-radius:20px;padding:6px 12px;background:var(--surface)}
+  .pill i{width:7px;height:7px;border-radius:50%;background:var(--good)}
+  .pill.warn{color:var(--bad);border-color:var(--bad-line)}.pill.warn i{background:var(--bad)}
+  .clock{display:inline-flex;align-items:center;gap:9px}
+  .ring{width:30px;height:30px;flex:none;transform:rotate(-90deg)}
+  .ring circle{fill:none;stroke-width:3.4}
+  .ring .rt{stroke:var(--hair2)}
+  .ring .rp{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:0;transition:stroke-dashoffset .5s linear,stroke var(--t-med)}
+  .clock.warn .rp{stroke:var(--bad)}
+  .timer{font:600 20px var(--f-mono);letter-spacing:.06em}
+  .clock.warn .timer{color:var(--bad)}
+  .log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid var(--hair);border-radius:var(--r-lg);background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:9px;min-height:120px}
+  .bub{max-width:82%;padding:9px 13px;border-radius:16px;font-size:15px;line-height:1.45;word-break:break-word;white-space:pre-wrap;animation:bubIn var(--t-med) var(--spring) both}
+  .bub.me{align-self:flex-end;background:var(--ink);color:var(--on-ink);border-bottom-right-radius:6px;transform-origin:100% 100%}
+  .bub.them{align-self:flex-start;background:var(--raise2);border:1px solid var(--hair);border-bottom-left-radius:6px;transform-origin:0 100%}
+  @keyframes bubIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+  .bub.file{padding:6px}
+  .bub .imgbub{display:block;max-width:220px;max-height:260px;border-radius:12px}
+  .bub.me .filechip{color:var(--on-ink)}
+  .filechip{display:flex;gap:10px;align-items:center;padding:8px 12px;text-decoration:none;color:inherit;font-size:13.5px;max-width:230px}
+  .filechip svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .filechip>span{display:flex;flex-direction:column;min-width:0;gap:1px}
+  .filechip .fn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+  .filechip .fs{color:var(--muted);font-size:11.5px}
+  .bub.me .filechip .fs{color:var(--on-ink-muted)}
+  .bub.sticker{background:none;border:0;padding:0;max-width:none}
+  .bub.sticker img{display:block;width:132px;height:132px}
+  .stk-panel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px;margin-top:10px;max-height:38vh;overflow-y:auto;background:var(--surface);border:1px solid var(--hair);border-radius:var(--r-lg)}
+  .stk-panel button{min-height:44px;border:0;border-radius:14px;background:none;cursor:pointer;padding:2px;transition:transform .12s cubic-bezier(.3,.9,.3,1),background .15s}
+  .stk-panel button:hover{background:var(--raise2)}
+  .stk-panel button:active{transform:scale(.92)}
+  .stk-panel img{display:block;width:100%;height:auto}
+  .sys{align-self:center;color:var(--muted);font-size:12px;font-family:var(--f-mono);text-align:center;padding:2px 10px}
+  .composer{display:flex;gap:9px;margin-top:12px;align-items:flex-end}
+  .composer input[type=text]{flex:1;min-width:0}
+  footer{margin-top:16px;color:var(--faint);font-size:12px;line-height:1.5}
+  #chat footer{margin-top:10px}
+  code{font-family:var(--f-mono);font-size:12px;background:var(--raise);padding:1px 6px;border-radius:6px}
+
+  @media (prefers-reduced-motion:no-preference){
+    *{scroll-behavior:smooth}
+  }
+  noscript{display:block;padding:24px;color:var(--bad)}
+</style>
+<link rel="stylesheet" href="./skin.css?v=68">
+</head>
+<body class="sess">
+
+<div class="wrap">
+  <header class="topbar">
+    <a class="ibtn" id="hdrBack" href="./app.html" aria-label="назад к чатам"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1>живая сессия</h1>
+    <span class="tag">10 минут</span>
+  </header>
+
+  <div class="status" id="status" role="status" aria-live="polite">загружаю криптографию…</div>
+  <div class="row" style="margin:0 0 14px"><button class="btn sm" id="bootRetry" hidden>обновить страницу</button></div>
+  <noscript>нужен javascript — всё шифрование выполняется в браузере.</noscript>
+
+  <!-- СТАРТ -->
+  <section id="screen-start" hidden>
+    <div class="hero">
+      <span class="hero-stk" id="heroMz" aria-hidden="true"></span>
+      <h2>прямая сессия на 10 минут</h2>
+    </div>
+    <p class="sub" style="text-align:center;margin-inline:auto">туннель между двумя устройствами. сервер не видит ни слова, ничего не сохраняется. 10 минут — и следов нет.</p>
+    <div class="spec" id="relayRow"><span>всегда включено:
+      <br>· <b>ip скрыт</b> — только через ретранслятор, собеседник твой адрес не видит
+      <br>· <b>маскировка трафика</b> — ровный поток одинаковых пакетов
+      <br>· <b>шифрование</b> — постквантовое, новый ключ на каждое сообщение</span></div>
+    <div class="card">
+      <h2>стоп-слово</h2>
+      <input type="text" id="duress" aria-label="стоп-слово" placeholder="необязательно, например: отмена" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="lead" style="margin:7px 0 0">введёшь его как сообщение — всё мгновенно стирается, ничего не отправив.</p>
+    </div>
+    <div class="card">
+      <h2>начать</h2>
+      <p class="lead">один создаёт сессию, второй присоединяется. кодами обмениваетесь любым способом — сам разговор через сервер не идёт.</p>
+      <div class="row">
+        <button class="btn primary" id="btnCreate">создать</button>
+        <button class="btn" id="btnJoin">присоединиться</button>
+      </div>
+    </div>
+    <footer>версия страницы: <span id="buildNo"></span>. на обоих устройствах она должна быть одинаковой — если нет, обновите страницу.</footer>
+  </section>
+
+  <!-- A: СОЗДАТЬ -->
+  <section id="screen-create" hidden>
+    <div class="card">
+      <h2>шаг 1 — отправь это</h2>
+      <p class="lead">код-приглашение. передай его тому, с кем хочешь поговорить — любым каналом.</p>
+      <label for="offerOut">твой код-приглашение</label>
+      <textarea id="offerOut" readonly rows="4" spellcheck="false">готовлю канал…</textarea>
+      <div class="row"><button class="btn sm" id="copyOffer" disabled>копировать</button></div>
+    </div>
+    <div class="card">
+      <h2>шаг 2 — вставь ответ</h2>
+      <p class="lead">собеседник пришлёт встречный код. вставь его сюда.</p>
+      <label for="answerIn">ответный код собеседника</label>
+      <textarea id="answerIn" rows="4" placeholder="вставь ответный код…" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+      <p class="hint" id="hintA" hidden></p>
+      <div class="row">
+        <button class="btn sm fit" id="pasteA" type="button">вставить</button>
+        <button class="btn primary" id="connectA">установить связь</button>
+      </div>
+      <p class="err" id="errA" role="alert" hidden></p>
+    </div>
+    <div class="row"><button class="btn sm ghost block" id="backA" type="button">← назад, начать заново</button></div>
+  </section>
+
+  <!-- B: ПРИСОЕДИНИТЬСЯ -->
+  <section id="screen-join" hidden>
+    <div class="card">
+      <h2>шаг 1 — вставь приглашение</h2>
+      <p class="lead">вставь код, который прислал собеседник.</p>
+      <label for="offerIn">код-приглашение</label>
+      <textarea id="offerIn" rows="4" placeholder="вставь код-приглашение…" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+      <p class="hint" id="hintB" hidden></p>
+      <div class="row">
+        <button class="btn sm fit" id="pasteB" type="button">вставить</button>
+        <button class="btn primary" id="makeAnswer">создать ответ</button>
+      </div>
+      <p class="err" id="errB" role="alert" hidden></p>
+    </div>
+    <div class="card" id="answerCard" hidden>
+      <h2>шаг 2 — отправь ответ обратно</h2>
+      <p class="lead">передай этот код собеседнику. как только он его вставит — канал откроется сам.</p>
+      <label for="answerOut">твой ответный код</label>
+      <textarea id="answerOut" readonly rows="4" spellcheck="false"></textarea>
+      <div class="row"><button class="btn sm" id="copyAnswer">копировать</button></div>
+      <p class="err" id="linkErrB" role="alert" hidden></p>
+    </div>
+    <div class="row"><button class="btn sm ghost block" id="backB" type="button">← назад, начать заново</button></div>
+  </section>
+
+  <!-- СВЕРКА SAS -->
+  <section id="screen-sas" hidden>
+    <div class="card">
+      <h2>сверьте код безопасности</h2>
+      <p class="lead">назовите друг другу этот код — голосом или по видеосвязи. совпал у обоих — никто не вклинился. не совпал — не продолжайте.</p>
+      <div class="sas" id="sasCode" role="img" aria-label="код безопасности">— — —</div>
+      <div class="sas-done" id="sasDone" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path pathLength="100" d="M11 25 L21 35 L38 14"/></svg></div>
+      <div class="row"><button class="btn primary block" id="sasOk">коды совпали — открыть</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm danger block" id="sasBad">не совпали — завершить</button></div>
+    </div>
+  </section>
+
+  <!-- ЧАТ -->
+  <section id="chat" hidden>
+    <div class="timerbar">
+      <span class="pill" id="chatStatus"><i></i><span id="pillText">соединено напрямую</span></span>
+      <span class="clock" id="clock"><svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="rt" cx="18" cy="18" r="15.9"/><circle class="rp" id="ringP" cx="18" cy="18" r="15.9" pathLength="100"/></svg><span class="timer" id="timer" role="timer">10:00</span></span>
+    </div>
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <div class="composer">
+      <button class="btn icon" id="attach" title="фото или файл" disabled aria-label="прикрепить">
+        <svg viewBox="0 0 24 24"><path d="M21 11.5 12.5 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L10 17.6a1.6 1.6 0 0 1-2.3-2.3l7.8-7.8"/></svg>
+      </button>
+      <input type="file" id="file" accept="image/*,video/*,application/pdf,*/*" hidden>
+      <input type="text" id="msg" placeholder="сообщение…" autocomplete="off" spellcheck="false" data-gramm="false" data-enable-grammarly="false" enterkeyhint="send" maxlength="4000" disabled aria-label="сообщение">
+      <button class="btn icon" id="stkBtn" title="стикеры" disabled hidden aria-label="стикеры" aria-expanded="false" aria-controls="stkPanel">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1.6 2 5.4 2 7 0"/><path d="M9 9.5v.01"/><path d="M15 9.5v.01"/></svg>
+      </button>
+      <button class="btn primary icon" id="send" disabled aria-label="отправить">
+        <svg viewBox="0 0 24 24"><path d="M12 20V5"/><path d="M6 11l6-6 6 6"/></svg>
+      </button>
+    </div>
+    <div class="stk-panel" id="stkPanel" hidden></div>
+    <div class="row"><button class="btn sm danger block" id="endNow">завершить и стереть</button></div>
+    <footer>сообщения и файлы живут только в памяти этих двух устройств. по таймеру или при закрытии всё стирается без следа. фото/файлы — до 8 мб.</footer>
+  </section>
+
+  <!-- КОНЕЦ -->
+  <section id="screen-end" hidden>
+    <div class="hero"><span class="hero-stk" id="endStk" aria-hidden="true"></span></div>
+    <div class="card">
+      <h2 id="endTitle">сессия завершена</h2>
+      <p class="lead" id="endText">ключи, сообщения и канал стёрты с этого устройства. восстановить переписку нельзя.</p>
+      <div class="row"><button class="btn block" id="home">назад в руну</button><button class="btn primary block" id="again">новая сессия</button></div>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+if (window.RunaRig) RunaRig.create(document.getElementById('heroMz'), { pose: 'wave', mood: 'happy' });
+const $ = s => document.querySelector(s);
+const BUILD = 4;
+$('#buildNo').textContent = String(BUILD);
+const statusEl = $('#status');
+function setStatus(t, cls) { statusEl.hidden = !t; statusEl.textContent = t || ''; statusEl.className = 'status' + (cls ? ' ' + cls : ''); }
+
+// ---------- загрузка криптобиблиотек (локальный бандл, версии закреплены в build.sh) ----------
+let x25519, ml_kem768, chacha20poly1305, hkdf, hmac, sha256, randomBytes, cryptoReady = false;
+// <loader>
+try {
+  // Крипта лежит рядом (runa-crypto.js, собран build.sh) — ни одного чужого сайта.
+  const V = await import('./runa-crypto.js');
+  x25519 = V.x25519; ml_kem768 = V.ml_kem768; chacha20poly1305 = V.chacha20poly1305;
+  hkdf = V.hkdf; hmac = V.hmac; sha256 = V.sha256; randomBytes = V.randomBytes;
+  if (!x25519 || !ml_kem768 || !chacha20poly1305 || !hkdf || !hmac || !sha256 || !randomBytes) throw new Error('не все модули');
+  cryptoReady = true;
+} catch (e) {
+  console.error(e);
+  setStatus('не удалось загрузить криптографию: ' + (e && e.message || e) + '. проверь интернет.', 'bad');
+  const rb = $('#bootRetry'); rb.hidden = false; rb.onclick = () => location.reload();
+}
+// </loader>
+
+// <core>
+// Чистая логика без DOM: коды обмена, double ratchet, ячейки, канал. Можно тестировать отдельно.
+const te = new TextEncoder(), td = new TextDecoder();
+const X_PUB = 32, KEM_EK = 1184, KEM_CT = 1088, FP_LEN = 8, BUNDLE_LEN = X_PUB + KEM_EK;
+const catAll = arr => { let n = 0; for (const x of arr) n += x.length; const o = new Uint8Array(n); let p = 0; for (const x of arr) { o.set(x, p); p += x.length; } return o; };
+const cat = (...a) => catAll(a);
+const hexu = u => { let s = ''; for (const x of u) s += x.toString(16).padStart(2, '0'); return s; };
+const u32 = n => { const u = new Uint8Array(4); new DataView(u.buffer).setUint32(0, n); return u; };
+function b64(u) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+function unb64(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+const toB64u = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// ---- коды-приглашения/ответы ----
+// формат: base64url( 'R' | версия | тип(1 приглашение, 2 ответ) | флаги(1 = sdp сжат) | ключи(1216) | sdp | контрольная сумма(4) )
+// Лишние символы при вставке (пробелы, переносы, «\», кавычки, невидимые знаки) выбрасываются; обрезанный или испорченный код ловит контрольная сумма.
+class CodeError extends Error {}
+const CODE_MAGIC = 0x52, CODE_VER = 1;
+const BAD_CODE = 'код скопирован не целиком или повреждён. скопируй его заново — с первого до последнего символа.';
+function fromCode(s) {
+  s = String(s == null ? '' : s).replace(/[^A-Za-z0-9+\/_-]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (s.length < 8 || s.length % 4 === 1) throw new CodeError(BAD_CODE);
+  return unb64(s + '='.repeat((4 - s.length % 4) % 4));
+}
+async function zrun(kind, u8, limit) {
+  const s = kind === 'z' ? new CompressionStream('deflate') : new DecompressionStream('deflate');
+  const w = s.writable.getWriter(); w.write(u8).catch(() => {}); w.close().catch(() => {});
+  const r = s.readable.getReader(), parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await r.read(); if (done) break;
+    n += value.length; if (limit && n > limit) { r.cancel().catch(() => {}); throw new CodeError(BAD_CODE); }
+    parts.push(value);
+  }
+  return catAll(parts);
+}
+async function encodeCode(type, bundle, sdp) {
+  let body = te.encode(sdp), flags = 0;
+  if (typeof CompressionStream !== 'undefined') { try { const z = await zrun('z', body); if (z.length < body.length) { body = z; flags = 1; } } catch {} }
+  const raw = cat(Uint8Array.of(CODE_MAGIC, CODE_VER, type === 'offer' ? 1 : 2, flags), bundle, body);
+  return toB64u(cat(raw, sha256(raw).subarray(0, 4)));
+}
+async function decodeCode(str, expect) {
+  if (!String(str == null ? '' : str).trim()) throw new CodeError('вставь код.');
+  const bytes = fromCode(str);
+  let type, sdp, bundle;
+  if (bytes[0] === CODE_MAGIC) {
+    if (bytes.length < 4 + BUNDLE_LEN + 4 + 8) throw new CodeError(BAD_CODE);
+    const raw = bytes.subarray(0, bytes.length - 4), sum = bytes.subarray(bytes.length - 4), h = sha256(raw);
+    if (h[0] !== sum[0] || h[1] !== sum[1] || h[2] !== sum[2] || h[3] !== sum[3]) throw new CodeError(BAD_CODE);
+    if (raw[1] !== CODE_VER) throw new CodeError('код от другой версии руны. обновите страницу на обоих устройствах.');
+    type = raw[2] === 1 ? 'offer' : raw[2] === 2 ? 'answer' : null;
+    bundle = raw.slice(4, 4 + BUNDLE_LEN);
+    let body = raw.subarray(4 + BUNDLE_LEN);
+    if (raw[3] & 1) {
+      if (typeof DecompressionStream === 'undefined') throw new CodeError('этот браузер не умеет распаковывать код — обнови его или открой руну в другом.');
+      try { body = await zrun('d', body, 64 * 1024); } catch { throw new CodeError(BAD_CODE); }
+    }
+    sdp = td.decode(body);
+  } else if (bytes[0] === 0x7b) {                                   // прежний формат: base64(JSON)
+    let d; try { d = JSON.parse(td.decode(bytes)); } catch { throw new CodeError(BAD_CODE); }
+    if (!d || typeof d.sdp !== 'string' || typeof d.b !== 'string') throw new CodeError(BAD_CODE);
+    type = d.t; sdp = d.sdp;
+    try { bundle = fromCode(d.b); } catch { throw new CodeError(BAD_CODE); }
+  } else throw new CodeError(BAD_CODE);
+  if (type !== 'offer' && type !== 'answer') throw new CodeError(BAD_CODE);
+  if (expect && type !== expect) throw new CodeError(expect === 'answer'
+    ? 'это код-приглашение — его отправляют собеседнику. сюда нужен его ответный код.'
+    : 'это ответный код. сюда вставляется код-приглашение — тот, что создал собеседник.');
+  if (bundle.length !== BUNDLE_LEN) throw new CodeError('ключ в коде повреждён — попроси собеседника создать код заново.');
+  if (sdp.slice(0, 3) !== 'v=0') throw new CodeError(BAD_CODE);
+  return { type, sdp, bundle };
+}
+
+// ---- Double Ratchet (схема v5, как в мини-аппе) + байтовый режим ----
+const RT = (() => {
+  const VERSION = 0x05, FLAG_HANDSHAKE = 0x01, NONCE = 12, MAX_SKIP = 1000, PAD_BLOCK = 64;
+  const PQXDH_INFO = te.encode('runa-pqxdh-v1'), RK_INFO = te.encode('runa-ratchet-rk-v1');
+  class RatchetError extends Error {}
+  function eq(a, b) { if (a == null || b == null) return a === b; if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
+  // ВСЕ кадры снаружи одного размера. Кадр с handshake длиннее в заголовке ровно на HS_EXTRA,
+  // поэтому обычным кадрам добавляем ровно столько же в шифруемую часть. Иначе начало сессии
+  // и роль инициатора видны по размеру пакета (было 3310 против 2182).
+  const HS_EXTRA = FP_LEN + X_PUB + KEM_CT;
+  function padTo(data, target) { const out = new Uint8Array(target); new DataView(out.buffer).setUint32(0, data.length); out.set(data, 4); const rest = target - 4 - data.length; if (rest > 0) out.set(randomBytes(rest), 4 + data.length); return out; }
+  function unpad(block) { if (block.length < 4) throw new RatchetError('повреждённые данные'); const n = new DataView(block.buffer, block.byteOffset, block.length).getUint32(0); if (n > block.length - 4) throw new RatchetError('повреждённые данные'); return block.slice(4, 4 + n); }
+  function packII(a, b) { const u = new Uint8Array(8), dv = new DataView(u.buffer); dv.setUint32(0, a); dv.setUint32(4, b); return u; }
+  const genDH = () => x25519.utils.randomPrivateKey(), dhPub = p => x25519.getPublicKey(p), dh = (p, q) => x25519.getSharedSecret(p, q);
+  function kdfRK(rk, dhOut) { const out = hkdf(sha256, dhOut, rk, RK_INFO, 64); return [out.slice(0, 32), out.slice(32)]; }
+  function kdfCK(ck) { return [hmac(sha256, ck, Uint8Array.of(1)), hmac(sha256, ck, Uint8Array.of(2))]; }
+  function kdfCKSwap(ck) { const [mk, ck2] = kdfCK(ck); return [ck2, mk]; }
+  function aeadSeal(mk, nonce, pt, aad) { return chacha20poly1305(mk, nonce, aad).encrypt(pt); }
+  function aeadOpenBytes(mk, nonce, ct, aad) { let b; try { b = chacha20poly1305(mk, nonce, aad).decrypt(ct); } catch (e) { throw new RatchetError('не тот ключ или данные изменены'); } return unpad(b); }
+  function pqxdhInitiator(rcptXPub, rcptKemEk) { const eph = genDH(), ephPub = dhPub(eph); const { cipherText: kemCt, sharedSecret: ssPq } = ml_kem768.encapsulate(rcptKemEk); const dhOut = dh(eph, rcptXPub); const sk = hkdf(sha256, cat(ssPq, dhOut), undefined, PQXDH_INFO, 32); return { sk, handshake: cat(ephPub, kemCt) }; }
+  function pqxdhResponder(xPriv, kemDk, handshake) { if (handshake.length !== X_PUB + KEM_CT) throw new RatchetError('плохой handshake'); const ephPub = handshake.slice(0, X_PUB), kemCt = handshake.slice(X_PUB); const ssPq = ml_kem768.decapsulate(kemCt, kemDk); const dhOut = dh(xPriv, ephPub); return hkdf(sha256, cat(ssPq, dhOut), undefined, PQXDH_INFO, 32); }
+  class Session {
+    constructor() { this.DHs = this.DHr = this.RK = this.CKs = this.CKr = null; this.Ns = this.Nr = this.PN = 0; this.MKSKIPPED = new Map(); this.peer_fp = null; this._role = null; this._handshake = null; this._senderFp = new Uint8Array(FP_LEN); this._sendHandshake = false; this._respXPriv = this._respKemDk = this._pendingRatchetPriv = null; }
+    static initiator(rcptBundle, senderFp) { const xPub = rcptBundle.slice(0, X_PUB), kemEk = rcptBundle.slice(X_PUB); const { sk, handshake } = pqxdhInitiator(xPub, kemEk); const s = new Session(); s._role = 'A'; s._handshake = handshake; s._sendHandshake = true; const fp = new Uint8Array(FP_LEN); if (senderFp) fp.set(senderFp.slice(0, FP_LEN)); s._senderFp = fp; s.DHs = genDH(); s.DHr = xPub; [s.RK, s.CKs] = kdfRK(sk, dh(s.DHs, s.DHr)); return s; }
+    static responder(xPriv, kemDk) { const s = new Session(); s._role = 'B'; s._respXPriv = xPriv; s._respKemDk = kemDk; s._pendingRatchetPriv = xPriv; return s; }
+    _initBob(sk) { this.DHs = this._pendingRatchetPriv; this.DHr = null; this.RK = sk; this.CKs = this.CKr = null; }
+    _skip(until) { if (this.CKr == null) return; if (this.Nr + MAX_SKIP < until) throw new RatchetError('слишком много пропущено'); while (this.Nr < until) { const [mk, ck2] = kdfCK(this.CKr); this.CKr = ck2; this.MKSKIPPED.set(hexu(this.DHr) + ':' + this.Nr, mk); this.Nr += 1; } }
+    _dhRatchet(h) { this.PN = this.Ns; this.Ns = 0; this.Nr = 0; this.DHr = h; [this.RK, this.CKr] = kdfRK(this.RK, dh(this.DHs, this.DHr)); this.DHs = genDH(); [this.RK, this.CKs] = kdfRK(this.RK, dh(this.DHs, this.DHr)); if (this._role === 'A') this._sendHandshake = false; }
+    encryptBytes(ptBytes) { if (this.CKs == null) throw new RatchetError('сессия не готова'); let mk; [this.CKs, mk] = kdfCKSwap(this.CKs); const flags = this._sendHandshake ? FLAG_HANDSHAKE : 0; let head = Uint8Array.of(VERSION, flags); if (flags & FLAG_HANDSHAKE) head = cat(head, this._senderFp, this._handshake); head = cat(head, dhPub(this.DHs), packII(this.PN, this.Ns)); this.Ns += 1; const nonce = randomBytes(NONCE); return cat(head, nonce, aeadSeal(mk, nonce, padTo(ptBytes, 4 + ptBytes.length + ((flags & FLAG_HANDSHAKE) ? 0 : HS_EXTRA)), head)); }
+    _snapshot() { return [this.DHs, this.DHr, this.RK, this.CKs, this.CKr, this.Ns, this.Nr, this.PN, new Map(this.MKSKIPPED), this._sendHandshake]; }
+    _restore(s) { [this.DHs, this.DHr, this.RK, this.CKs, this.CKr, this.Ns, this.Nr, this.PN, this.MKSKIPPED, this._sendHandshake] = s; }
+    decryptBytes(blob) {
+      if (blob.length < 2 || blob[0] !== VERSION) throw new RatchetError('не тот формат');
+      const flags = blob[1]; let o = 2, handshake = null, hsFp = null;
+      if (flags & FLAG_HANDSHAKE) { hsFp = blob.slice(o, o + FP_LEN); o += FP_LEN; handshake = blob.slice(o, o + X_PUB + KEM_CT); o += X_PUB + KEM_CT; }
+      const headerDh = blob.slice(o, o + X_PUB); o += X_PUB;
+      if (blob.length < o + 8 + NONCE + 16) throw new RatchetError('обрезанные данные');
+      const dv = new DataView(blob.buffer, blob.byteOffset + o, 8); const pn = dv.getUint32(0), n = dv.getUint32(4); o += 8;
+      const headEnd = o, nonce = blob.slice(headEnd, headEnd + NONCE), ct = blob.slice(headEnd + NONCE), aad = blob.slice(0, headEnd);
+      const snap = this._snapshot();
+      try {
+        if (this.RK == null && this._role === 'B') { if (handshake == null) throw new RatchetError('нет handshake'); this._initBob(pqxdhResponder(this._respXPriv, this._respKemDk, handshake)); }
+        const skey = hexu(headerDh) + ':' + n;
+        if (this.MKSKIPPED.has(skey)) { const pt = aeadOpenBytes(this.MKSKIPPED.get(skey), nonce, ct, aad); this.MKSKIPPED.delete(skey); return pt; }
+        if (!eq(headerDh, this.DHr)) { this._skip(pn); this._dhRatchet(headerDh); }
+        this._skip(n);
+        const [newCk, mk] = kdfCKSwap(this.CKr); const pt = aeadOpenBytes(mk, nonce, ct, aad);
+        this.CKr = newCk; this.Nr += 1; if (hsFp) this.peer_fp = hsFp; return pt;
+      } catch (e) { this._restore(snap); throw e; }
+    }
+    // затираем ключевой материал (насколько это вообще возможно в JS)
+    destroy() {
+      for (const k of ['DHs', 'DHr', 'RK', 'CKs', 'CKr', '_respXPriv', '_respKemDk', '_pendingRatchetPriv', '_handshake']) { try { if (this[k] && this[k].fill) this[k].fill(0); } catch {} this[k] = null; }
+      for (const v of this.MKSKIPPED.values()) { try { v.fill(0); } catch {} }
+      this.MKSKIPPED.clear();
+    }
+  }
+  return { Session, RatchetError };
+})();
+const { Session } = RT;
+
+// ---- эфемерная личность на сессию ----
+function newEphemeral() {
+  const xPriv = x25519.utils.randomPrivateKey(), xPub = x25519.getPublicKey(xPriv);
+  const { publicKey: kemEk, secretKey: kemDk } = ml_kem768.keygen();
+  return { xPriv, xPub, kemEk, kemDk, bundle: cat(xPub, kemEk) };
+}
+function fpBytes(bundle) { return sha256(cat(te.encode('StegoBot-fp-v1'), bundle)).slice(0, FP_LEN); }
+
+// ---- код безопасности (SAS): привязан к ОБОИМ наборам ключей целиком и к отпечаткам DTLS обоих устройств ----
+function sdpFingerprints(sdp) {
+  const set = new Set();
+  for (const m of String(sdp || '').matchAll(/^a=fingerprint:\S+\s+([0-9A-Fa-f:]+)/gm)) set.add(m[1].replace(/:/g, '').toLowerCase());
+  return [...set].sort().join(',');
+}
+function computeSAS(role, myBundle, peerBundle, myFp, peerFp) {
+  const parts = role === 'A' ? [myBundle, peerBundle, te.encode(myFp), te.encode(peerFp)] : [peerBundle, myBundle, te.encode(peerFp), te.encode(myFp)];
+  const h = sha256(cat(te.encode('runa-sas-v2'), ...parts.map(p => cat(u32(p.length), p))));
+  const dv = new DataView(h.buffer, h.byteOffset, h.length);
+  const a = dv.getUint32(0) % 10000, b = dv.getUint32(4) % 10000, c = dv.getUint32(8) % 10000;
+  return [a, b, c].map(n => String(n).padStart(4, '0')).join('-');
+}
+
+// ---- маскировка трафика: ячейки постоянного размера ----
+// Каждый кадр одинаков по размеру. Реальные (тип 0) идут подряд для одного сообщения,
+// пустые «прикрытия» (тип 1) заполняют простой, тип 2 — «до свидания». Тип и длина — ВНУТРИ шифрования.
+// заголовок ячейки (5 байт): [0]=тип [1]=продолжение(1 ещё/0 последняя) [2]=id сообщения [3..4]=длина
+const CELL = 2048, CELL_HEAD = 5, CELL_DATA = CELL - CELL_HEAD, COVER_MS = 1500;
+const T_REAL = 0, T_COVER = 1, T_BYE = 2;
+const MAX_FILE = 8 * 1024 * 1024, MAX_PAYLOAD = MAX_FILE + 1024;
+function realCells(bytes, mid) {
+  const cells = []; let off = 0;
+  do {
+    const chunk = bytes.subarray(off, off + CELL_DATA); off += chunk.length;
+    const c = new Uint8Array(CELL); c[0] = T_REAL; c[1] = off < bytes.length ? 1 : 0; c[2] = mid & 255;
+    new DataView(c.buffer).setUint16(3, chunk.length); c.set(chunk, CELL_HEAD);
+    if (CELL_HEAD + chunk.length < CELL) crypto.getRandomValues(c.subarray(CELL_HEAD + chunk.length));
+    cells.push(c);
+  } while (off < bytes.length);
+  return cells;
+}
+function randCell(type) { const c = new Uint8Array(CELL); crypto.getRandomValues(c.subarray(1)); c[0] = type; return c; }
+const coverCell = () => randCell(T_COVER), byeCell = () => randCell(T_BYE);
+function parseCell(c) {
+  if (!c || c.length !== CELL) return null;
+  if (c[0] === T_COVER || c[0] === T_BYE) return { type: c[0] };
+  if (c[0] !== T_REAL) return null;
+  const len = new DataView(c.buffer, c.byteOffset, c.length).getUint16(3);
+  if (len > CELL_DATA) return null;
+  return { type: T_REAL, more: c[1] === 1, mid: c[2], data: c.subarray(CELL_HEAD, CELL_HEAD + len) };
+}
+
+// payload = [kind] + данные. kind 0 = текст, 1 = файл (имя/mime/байты), 2 = стикер (только номер, пак есть у обоих)
+function packText(t) { const b = te.encode(t); const o = new Uint8Array(1 + b.length); o[0] = 0; o.set(b, 1); return o; }
+function packSticker(id) { if (!Number.isInteger(id) || id < 1 || id > 255) throw new Error('нет такого стикера'); return Uint8Array.of(2, id); }
+function packFile(name, mime, bytes) {
+  const nb = te.encode(name).subarray(0, 255), mb = te.encode(mime).subarray(0, 255);
+  const head = new Uint8Array(1 + 2 + nb.length + 2 + mb.length); const dv = new DataView(head.buffer);
+  head[0] = 1; dv.setUint16(1, nb.length); head.set(nb, 3); dv.setUint16(3 + nb.length, mb.length); head.set(mb, 5 + nb.length);
+  return cat(head, bytes);
+}
+function unpackPayload(full) {
+  if (!full.length) throw new Error('пусто');
+  if (full[0] === 0) return { kind: 'text', text: td.decode(full.subarray(1)) };
+  if (full[0] === 2) { if (full.length !== 2 || full[1] === 0) throw new Error('обрезано'); return { kind: 'sticker', id: full[1] }; }
+  if (full[0] !== 1) throw new Error('неизвестный тип');
+  const dv = new DataView(full.buffer, full.byteOffset, full.length);
+  let o = 1; const nl = dv.getUint16(o); o += 2; if (o + nl + 2 > full.length) throw new Error('обрезано');
+  const name = td.decode(full.subarray(o, o + nl)); o += nl;
+  const ml = dv.getUint16(o); o += 2; if (o + ml > full.length) throw new Error('обрезано');
+  const mime = td.decode(full.subarray(o, o + ml)); o += ml;
+  return { kind: 'file', name, mime, bytes: full.slice(o) };
+}
+
+// ---- канал: две очереди (текст — ровным ритмом поверх прикрытия, файлы — быстрым пакетом) ----
+class Link {
+  constructor(o) {
+    this.chan = o.chan; this.sess = o.sess; this.cover = !!o.cover; this.coverMs = o.coverMs || COVER_MS; this.tickMs = o.tickMs || 110; this.cb = o;
+    this.slow = []; this.fast = []; this.rx = new Map(); this.midN = 0; this.timer = null; this.lastSlot = 0; this.dead = false;
+  }
+  start() { if (this.timer || this.dead) return; this.lastSlot = Date.now(); this.timer = setInterval(() => this._pump(), this.tickMs); }
+  stop() {
+    clearInterval(this.timer); this.timer = null; this.dead = true;
+    for (const c of this.slow) c.fill(0); for (const c of this.fast) c.fill(0);
+    this.slow = []; this.fast = []; this.rx.clear();
+  }
+  isOpen() { return !this.dead && !!this.chan && this.chan.readyState === 'open'; }
+  canSend() { return this.isOpen() && !!this.sess && this.sess.CKs != null; }
+  nextMid() { this.midN = (this.midN + 1) & 255; return this.midN; }
+  sendText(t) { for (const c of realCells(packText(t), this.nextMid())) this.slow.push(c); }
+  sendSticker(id) { for (const c of realCells(packSticker(id), this.nextMid())) this.slow.push(c); }   // как текст: тем же ровным ритмом
+  sendFile(name, mime, bytes) { for (const c of realCells(packFile(name, mime, bytes), this.nextMid())) this.fast.push(c); }
+  hello() { if (this.canSend()) this._emit(coverCell()); }                       // запускает рэтчет у собеседника
+  bye() { if (this.canSend()) this._emit(byeCell()); }
+  _emit(cell) {
+    try { const ct = this.sess.encryptBytes(cell); this.chan.send(ct.buffer.slice(ct.byteOffset, ct.byteOffset + ct.byteLength)); return true; }
+    catch { return false; }
+  }
+  _pump() {
+    if (this.dead || !this.canSend()) return;
+    const ch = this.chan, room = () => (ch.bufferedAmount || 0) < 512 * 1024;
+    let sent = 0;
+    while (this.fast.length && room() && sent < 24) { if (!this._emit(this.fast[0])) break; this.fast.shift(); sent++; }
+    if (!this.cover) { let s = 0; while (this.slow.length && room() && s < 24) { if (!this._emit(this.slow[0])) break; this.slow.shift(); s++; } return; }
+    if (Date.now() - this.lastSlot >= this.coverMs) {
+      if (this.slow.length) { if (this._emit(this.slow[0])) this.slow.shift(); } else this._emit(coverCell());
+      this.lastSlot = Date.now();
+    }
+  }
+  handle(u8) {
+    if (this.dead || !this.sess) return;
+    let cell; try { cell = this.sess.decryptBytes(u8); } catch { return; }       // чужое/битое — молча
+    if (this.cb.onActivity) this.cb.onActivity();
+    const c = parseCell(cell); if (!c || c.type === T_COVER) return;
+    if (c.type === T_BYE) { if (this.cb.onBye) this.cb.onBye(); return; }
+    let st = this.rx.get(c.mid);
+    if (!st) { if (this.rx.size >= 32) this.rx.delete(this.rx.keys().next().value); st = { parts: [], size: 0 }; this.rx.set(c.mid, st); }
+    st.size += c.data.length;
+    if (st.size > MAX_PAYLOAD) { this.rx.delete(c.mid); if (this.cb.onWarn) this.cb.onWarn('собеседник прислал слишком большой файл — пропускаю'); return; }
+    st.parts.push(c.data.slice());
+    if (c.more) return;
+    this.rx.delete(c.mid);
+    let m; try { m = unpackPayload(catAll(st.parts)); } catch { return; }
+    if (m.kind === 'text') { if (this.cb.onText) this.cb.onText(m.text); }
+    else if (m.kind === 'sticker') { if (this.cb.onSticker) this.cb.onSticker(m.id); }
+    else if (this.cb.onFile) this.cb.onFile(m.name, m.mime, m.bytes);
+  }
+}
+// </core>
+
+// ---------- стикеры: пак лежит у обоих, по сети идёт только номер ----------
+let PACK = [];
+try { ({ PACK } = await import('./stickers/pack.js')); } catch { /* нет пака — чат работает и без стикеров */ }
+
+// ---------- состояние интерфейса ----------
+let RTC_DIRECT = { iceServers: [] };                    // чужих STUN нет: свой адрес узнаём у своего сервера (см. loadTurnConfig)
+// Соединение ВСЕГДА через ретранслятор: собеседник не видит твой ip, выключить это нельзя. Прямой режим остался только для
+// стенда разработчика: его включает {"direct": true} в turn-config.json, и только на localhost.
+let TURNCFG = null, allowDirect = false, usedRelay = false, configFailed = false;
+const LOCAL_HOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+async function loadTurnConfig() {                       // turn-config.json создаёт setup-turn.sh
+  try {
+    configFailed = false; allowDirect = false; TURNCFG = null;
+    const r = await fetch('./turn-config.json', { cache: 'no-store' });
+    if (!r.ok) { configFailed = true; return; }
+    const c = await r.json();
+    if (c && c.direct === true && LOCAL_HOST) { allowDirect = true; return; }
+    if (!c || typeof c.cred !== 'string' || !Array.isArray(c.urls) || !c.urls.length) { configFailed = true; return; }
+    if (!/^https:\/\//.test(c.cred) || !c.urls.every(u => /^turns?:/.test(u))) { configFailed = true; return; }
+    TURNCFG = c;
+  } catch { configFailed = true; }
+}
+async function rtcConfig() {                            // только ретранслятор, без отката на прямое соединение
+  if (configFailed || (!TURNCFG && !allowDirect)) await loadTurnConfig();
+  if (!TURNCFG && !allowDirect) throw new Error('ретранслятор недоступен. напрямую не соединяю, чтобы не показать твой ip. проверь интернет и попробуй позже.');
+  usedRelay = !!TURNCFG;
+  if (!usedRelay) return RTC_DIRECT;                    // стенд разработчика (localhost)
+  let j;
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(TURNCFG.cred, { cache: 'no-store', credentials: 'omit', signal: ctl.signal });
+    clearTimeout(t);
+    if (!r.ok) throw new Error('http ' + r.status);
+    j = await r.json();
+    if (!j || typeof j.username !== 'string' || typeof j.credential !== 'string') throw new Error('bad reply');
+  } catch (e) {
+    throw new Error('ретранслятор не отвечает. напрямую не соединяю, чтобы не показать твой ip. попробуй позже.');
+  }
+  return { iceServers: [{ urls: TURNCFG.urls, username: j.username, credential: j.credential }], iceTransportPolicy: 'relay' };
+}
+const SESSION_MS = 10 * 60 * 1000, CONNECT_MS = 30000, GRACE_MS = 10000;
+let pc = null, chan = null, me = null, peerBundle = null, sess = null, link = null;
+let timer = null, deadline = 0, connTimer = null, graceTimer = null;
+let duressCode = '', objUrls = [];
+let stage = 'boot', gen = 0, opened = false, ended = false, linking = false, making = false, answered = false, booted = false;
+
+function show(id) {
+  stage = id;
+  ['start', 'create', 'join', 'sas', 'end'].forEach(n => $('#screen-' + n).hidden = n !== id);
+  $('#chat').hidden = id !== 'chat';
+  document.querySelector('.wrap').classList.toggle('is-chat', id === 'chat');
+  $('#hdrBack').hidden = id !== 'start';
+  try { window.scrollTo(0, 0); } catch {}
+}
+const inSession = () => stage === 'sas' || stage === 'chat';
+function showErr(sel, t) { const e = $(sel); e.textContent = t; e.hidden = !t; }
+function setPill(text, warn) { $('#pillText').textContent = text; $('#chatStatus').classList.toggle('warn', !!warn); }
+
+// ---------- соединение ----------
+function waitIce(p, ms = usedRelay ? 9000 : 4000) {
+  return new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    let done = false, t = null;
+    const f = () => { if (p.iceGatheringState === 'complete') fin(); };
+    const g = e => { if (!e.candidate) fin(); };
+    const fin = () => { if (done) return; done = true; clearTimeout(t); p.removeEventListener('icegatheringstatechange', f); p.removeEventListener('icecandidate', g); res(); };
+    t = setTimeout(fin, ms);
+    p.addEventListener('icegatheringstatechange', f); p.addEventListener('icecandidate', g);
+  });
+}
+function closeLink() {                                  // закрыть прежнее соединение, не трогая поля ввода
+  clearTimeout(connTimer); clearTimeout(graceTimer);
+  const c = chan, p = pc;
+  chan = null; pc = null; opened = false;
+  if (c) { c.onopen = c.onmessage = c.onclose = c.onerror = null; try { c.close(); } catch {} }
+  if (p) { p.onconnectionstatechange = null; p.ondatachannel = null; try { p.close(); } catch {} }
+}
+function newPC(cfg) {
+  closeLink();
+  const p = new RTCPeerConnection(cfg || RTC_DIRECT); pc = p;
+  p.onconnectionstatechange = () => { if (pc === p) onConnState(p.connectionState); };
+  return p;
+}
+function armConnectTimeout() {
+  clearTimeout(connTimer);
+  connTimer = setTimeout(() => { if (!opened && !inSession()) setupFail('не удалось соединиться за ' + (CONNECT_MS / 1000) + ' секунд.'); }, CONNECT_MS);
+}
+function setupFail(why) {                               // сбой до открытия канала: остаёмся на экране и объясняем
+  clearTimeout(connTimer);
+  const msg = why + (usedRelay ? ' проверь интернет у обоих, затем нажми «назад» и начни заново. у собеседника должна быть свежая версия руны.' : ' затем нажми «назад» и начни заново.');
+  setStatus('связь не установилась.', 'bad');
+  if (me && me.role === 'B') showErr('#linkErrB', msg); else showErr('#errA', msg);
+  linking = false;
+}
+function onConnState(st) {
+  if (ended) return;
+  if (st === 'connecting') { if (!opened) armConnectTimeout(); }
+  else if (st === 'connected') {
+    clearTimeout(connTimer); clearTimeout(graceTimer);
+    if (stage === 'chat') setPill(usedRelay ? 'через ретранслятор · ip скрыт' : 'соединено напрямую', false);
+  }
+  else if (st === 'disconnected') {                     // часто временно (смена сети, сон экрана) — даём шанс восстановиться
+    if (inSession()) {
+      if (stage === 'chat') setPill('связь нестабильна…', true);
+      clearTimeout(graceTimer);
+      graceTimer = setTimeout(() => { if (pc && pc.connectionState !== 'connected') endSession('связь потеряна.'); }, GRACE_MS);
+    }
+  }
+  else if (st === 'failed') { if (inSession()) endSession('связь потеряна.'); else if (!opened) setupFail(usedRelay ? 'соединение через ретранслятор не получилось.' : 'прямое соединение не получилось.'); }
+}
+function wireChannel() {
+  const c = chan; c.binaryType = 'arraybuffer';
+  c.onopen = () => { if (chan === c) onOpen(); };
+  c.onmessage = ev => { if (chan === c && link) link.handle(new Uint8Array(ev.data)); };
+  c.onclose = () => { if (chan === c) onChanClose(); };
+  if (c.readyState === 'open') onOpen();                // канал мог открыться до того, как мы навесили обработчик
+}
+function onChanClose() {
+  if (ended) return;
+  if (inSession()) endSession('собеседник отключился.');
+  else if (!opened) setupFail('канал закрылся до соединения.');
+}
+function setSas(code) {                                // крупно, группами по 4: удобно читать вслух
+  const box = $('#sasCode'); box.replaceChildren(); let d = 0;
+  box.setAttribute('aria-label', 'код безопасности: ' + code.split('-').map(g => g.split('').join(' ')).join(', '));
+  for (const g of code.split('-')) {
+    const s = document.createElement('span'); s.className = 'sg';
+    for (const ch of g) { const i = document.createElement('i'); i.textContent = ch; i.style.setProperty('--d', d++); s.append(i); }
+    box.append(s);
+  }
+}
+function onOpen() {
+  if (opened || ended) return; opened = true;
+  clearTimeout(connTimer); linking = false;
+  try {
+    const myFp = sdpFingerprints(pc.localDescription && pc.localDescription.sdp), peerFp = sdpFingerprints(pc.remoteDescription && pc.remoteDescription.sdp);
+    setSas(computeSAS(me.role, me.bundle, peerBundle, myFp, peerFp));
+    sess = me.role === 'A' ? Session.initiator(peerBundle, fpBytes(me.bundle)) : Session.responder(me.xPriv, me.kemDk);
+    link = new Link({
+      chan, sess, cover: true,
+      onText: t => addBubble(t, 'them'),
+      onFile: (name, mime, bytes) => addFileBubble('them', name, mime, bytes),
+      onSticker: id => addStickerBubble('them', id),
+      onBye: () => endSession('собеседник завершил сессию.'),
+      onWarn: t => addSys(t),
+      onActivity: enableChat,
+    });
+    if (me.role === 'A') link.hello();                  // запускает рэтчет у B
+  } catch (e) {
+    console.error(e); endSession('не удалось установить ключи — код собеседника повреждён.'); return;
+  }
+  show('sas'); setStatus('связь есть. сверьте код безопасности.', 'ok');
+}
+
+// ---------- чат ----------
+function enableChat() { if ($('#chat').hidden) return; for (const id of ['#msg', '#send', '#attach', '#stkBtn']) $(id).disabled = false; }
+function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
+function addBubble(t, who) { const b = document.createElement('div'); b.className = 'bub ' + who; b.textContent = t; $('#log').append(b); scrollLog(); }
+function addSys(t) { const s = document.createElement('div'); s.className = 'sys'; s.textContent = t; $('#log').append(s); scrollLog(); }
+function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' мб' : n >= 1024 ? Math.round(n / 1024) + ' кб' : n + ' б'; }
+function safeName(n) { return String(n || '').replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 120); }
+function addFileBubble(who, name, mime, bytes) {
+  name = safeName(name);
+  const b = document.createElement('div'); b.className = 'bub file ' + who;
+  const blob = new Blob([bytes], { type: mime || 'application/octet-stream' }); const url = URL.createObjectURL(blob); objUrls.push(url);
+  if (mime && mime.indexOf('image/') === 0) {
+    const img = document.createElement('img'); img.className = 'imgbub'; img.alt = name || 'фото'; img.src = url;
+    const a = document.createElement('a'); a.href = url; a.download = name || 'image'; a.appendChild(img); b.appendChild(a);
+  } else {
+    const a = document.createElement('a'); a.className = 'filechip'; a.href = url; a.download = name || 'file';
+    a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M12 18v-6"/><path d="M9.5 14.5 12 12l2.5 2.5"/></svg>';
+    const tx = document.createElement('span'), fn = document.createElement('span'); fn.className = 'fn'; fn.textContent = name || 'файл';
+    const fs = document.createElement('span'); fs.className = 'fs'; fs.textContent = fmtSize(bytes.length);
+    tx.appendChild(fn); tx.appendChild(fs); a.appendChild(tx); b.appendChild(a);
+  }
+  $('#log').append(b); scrollLog();
+}
+const stickerSrc = (file, still) => './stickers/' + (still ? 'still/' : '') + file;
+function addStickerBubble(who, id) {
+  const it = PACK.find(s => s.id === id), b = document.createElement('div');
+  if (!it) { b.className = 'sys'; b.textContent = 'стикер, которого нет в этой версии. обновите страницу.'; $('#log').append(b); scrollLog(); return; }
+  // живыми оставляем только последние два стикера: остальные замирают, чтобы не грузить телефон
+  const live = [...document.querySelectorAll('#log .bub.sticker img:not([data-still])')];
+  for (const im of live.slice(0, -1)) { im.dataset.still = '1'; im.src = stickerSrc(im.dataset.file, true); }
+  b.className = 'bub sticker ' + who;
+  if (window.RunaRig && RunaRig.has(id)) { const host = document.createElement('span'); host.className = 'stk-host'; host.setAttribute('role', 'img'); host.setAttribute('aria-label', 'стикер: ' + it.label); RunaRig.sticker(host, id); b.append(host); }
+  else { const im = document.createElement('img'); im.src = stickerSrc(it.file); im.alt = 'стикер: ' + it.label; im.dataset.file = it.file; im.width = 132; im.height = 132; b.append(im); }
+  $('#log').append(b); scrollLog();
+}
+function toggleStickers(open) {
+  const p = $('#stkPanel'), btn = $('#stkBtn'), next = open === undefined ? p.hidden : open;
+  p.hidden = !next; btn.setAttribute('aria-expanded', String(next));
+  if (next && !p.childElementCount) {
+    for (const it of PACK) {
+      const bt = document.createElement('button'); bt.type = 'button'; bt.setAttribute('aria-label', 'отправить стикер: ' + it.label); bt.title = it.label;
+      if (window.RunaRig && RunaRig.has(it.id)) RunaRig.sticker(bt, it.id, { noTap: true });
+      else { const im = document.createElement('img'); im.src = stickerSrc(it.file, true); im.alt = ''; im.width = 72; im.height = 72; im.loading = 'lazy'; bt.append(im); }
+      bt.onclick = () => sendSticker(it.id); p.append(bt);
+    }
+  }
+}
+function sendSticker(id) {
+  if (!link) return;
+  if (!link.isOpen()) { addSys('нет связи — стикер не отправлен'); return; }
+  link.sendSticker(id); addStickerBubble('me', id); toggleStickers(false);
+}
+function sendMsg() {
+  const inp = $('#msg'), t = inp.value, v = t.trim(); if (!v || !link) return;
+  if (duressCode && v === duressCode) { inp.value = ''; return endSession('сессия стёрта.'); }   // стоп-слово
+  if (!link.isOpen()) { addSys('нет связи — сообщение не отправлено'); return; }
+  inp.value = '';
+  link.sendText(t); addBubble(t, 'me'); inp.focus();
+}
+async function sendFile(file) {
+  if (!file || !link) return;
+  if (file.size > MAX_FILE) { addSys('файл больше 8 мб — не отправляю'); return; }
+  if (!link.isOpen()) { addSys('нет связи — файл не отправлен'); return; }
+  let buf;
+  try { buf = new Uint8Array(await file.arrayBuffer()); } catch (e) { addSys('не смог прочитать файл'); return; }
+  if (!link || !link.isOpen()) { addSys('нет связи — файл не отправлен'); return; }
+  link.sendFile(file.name || 'file', file.type || 'application/octet-stream', buf);
+  addFileBubble('me', file.name, file.type, buf);
+}
+function startTimer() {
+  deadline = Date.now() + SESSION_MS; clearInterval(timer);
+  const tick = () => {
+    const left = Math.max(0, deadline - Date.now()), s = Math.ceil(left / 1000);
+    $('#timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    $('#clock').classList.toggle('warn', s <= 60);
+    $('#ringP').style.strokeDashoffset = String(100 - left / SESSION_MS * 100);
+    if (left <= 0) endSession('прошло 10 минут.');
+  };
+  tick(); timer = setInterval(tick, 500);
+}
+
+// ---------- стирание ----------
+function resetFields() {                                // поля настройки сессии: пусто и снова доступно
+  for (const id of ['#offerOut', '#offerIn', '#answerOut', '#answerIn', '#msg']) { const e = $(id); e.value = ''; e.readOnly = id === '#offerOut' || id === '#answerOut'; }
+  $('#offerOut').value = 'готовлю канал…';
+  for (const id of ['#hintA', '#hintB', '#errA', '#errB', '#linkErrB']) { const e = $(id); e.hidden = true; e.textContent = ''; }
+  $('#answerCard').hidden = true; $('#copyOffer').disabled = true;
+  for (const id of ['#btnCreate', '#btnJoin', '#connectA', '#makeAnswer']) $(id).disabled = false;
+  $('#connectA').textContent = 'установить связь';
+  $('#sasCode').textContent = '— — —'; $('#sasDone').hidden = true; $('#log').replaceChildren(); $('#timer').textContent = '10:00'; $('#clock').classList.remove('warn'); $('#ringP').style.strokeDashoffset = '0'; setPill('соединено напрямую', false); usedRelay = false;
+  for (const id of ['#msg', '#send', '#attach', '#stkBtn']) $(id).disabled = true;
+  $('#stkPanel').hidden = true; $('#stkBtn').setAttribute('aria-expanded', 'false');
+}
+function wipe(delayClose) {
+  clearInterval(timer); timer = null; clearTimeout(connTimer); clearTimeout(graceTimer);
+  if (link) link.stop();
+  if (sess) sess.destroy();
+  for (const u of objUrls) { try { URL.revokeObjectURL(u); } catch {} } objUrls = [];
+  if (me) { for (const k of ['xPriv', 'xPub', 'kemEk', 'kemDk', 'bundle']) { try { if (me[k] && me[k].fill) me[k].fill(0); } catch {} } }
+  if (peerBundle) { try { peerBundle.fill(0); } catch {} }
+  const c = chan, p = pc;                               // даём «до свидания» долететь, прежде чем рвать канал
+  chan = null; pc = null; opened = false;
+  const kill = () => { if (c) { c.onopen = c.onmessage = c.onclose = c.onerror = null; try { c.close(); } catch {} } if (p) { p.onconnectionstatechange = null; p.ondatachannel = null; try { p.close(); } catch {} } };
+  if (delayClose) setTimeout(kill, 400); else kill();
+  sess = me = peerBundle = link = null; duressCode = '';
+  linking = making = answered = false;
+  resetFields();
+}
+function endSession(reason) {
+  if (ended) return; ended = true; gen++;
+  let said = false;
+  try { if (link && link.canSend()) { link.bye(); said = true; } } catch {}
+  wipe(said);
+  $('#endText').textContent = reason + ' ключи, сообщения и канал удалены с устройства — восстановить нельзя.';
+  const face = /потеряна|отключился|не удалось/.test(reason) ? 8 : /не совпали/.test(reason) ? 9 : 16;
+  $('#endStk').replaceChildren(); if (window.RunaRig && RunaRig.has(face)) RunaRig.sticker($('#endStk'), face);
+  $('#duress').value = '';
+  show('end'); setStatus('');}
+function resetAll() {                                   // «назад»: прервать настройку и вернуться на старт
+  gen++; wipe(false); ended = false;
+  show('start'); setStatus('готово. создай сессию или присоединись.', 'ok');}
+
+// ---------- роль A ----------
+async function createSession() {
+  if (stage !== 'start') return;
+  const g = ++gen;
+  try {
+    readSettings(); ended = false; opened = false; linking = false;
+    $('#btnCreate').disabled = true; $('#btnJoin').disabled = true;
+    me = newEphemeral(); me.role = 'A'; show('create');    setStatus('готовлю канал…');
+    const cfg = await rtcConfig(); if (g !== gen) return;
+    const p = newPC(cfg); chan = p.createDataChannel('runa', { ordered: true }); wireChannel();
+    const offer = await p.createOffer(); await p.setLocalDescription(offer); await waitIce(p);
+    if (g !== gen || pc !== p) return;
+    const sdp = p.localDescription.sdp;
+    if (!/^a=candidate:/m.test(sdp) || (usedRelay && !/ typ relay/.test(sdp))) throw new Error(usedRelay ? 'ретранслятор не выдал адрес — проверь интернет и попробуй ещё раз.' : 'нет ни одного сетевого адреса — проверь интернет или wi-fi.');
+    $('#offerOut').value = await encodeCode('offer', me.bundle, sdp);
+    if (g !== gen) return;
+    $('#copyOffer').disabled = false;
+    if (toRuna($('#offerOut').value)) setStatus('приглашение ушло в чат руны. когда собеседник нажмёт «присоединиться», его ответ вставится сам.', 'ok');
+    else setStatus('код готов: отправь его собеседнику и жди ответный код.', 'ok');
+  } catch (e) {
+    if (g !== gen) return;
+    console.error(e); setStatus('не получилось создать приглашение.', 'bad');
+    showErr('#errA', 'не получилось создать приглашение: ' + (e && e.message || e) + ' нажми «назад» и попробуй снова.');
+  }
+}
+async function connectA() {
+  if (linking) return;
+  showErr('#errA', '');
+  if (!pc || !me || me.role !== 'A') return;
+  if (pc.signalingState !== 'have-local-offer') {       // ответ уже применён: повторное нажатие больше не ломает соединение
+    showErr('#errA', pc.signalingState === 'stable'
+      ? 'ответ уже принят — идёт соединение. если связь не устанавливается, нажми «назад» и начни заново.'
+      : 'приглашение ещё не готово — подожди секунду.');
+    return;
+  }
+  linking = true; $('#connectA').disabled = true;
+  const g = gen, p = pc;
+  try {
+    const d = await decodeCode($('#answerIn').value, 'answer');
+    if (g !== gen || pc !== p) return;
+    peerBundle = d.bundle;
+    await p.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+    $('#answerIn').readOnly = true; $('#connectA').textContent = 'соединяю…';
+    if (!opened) { setStatus('устанавливаю прямую связь…'); armConnectTimeout(); }
+  } catch (e) {
+    if (g !== gen) return;
+    linking = false; $('#connectA').disabled = false; peerBundle = null;
+    if (!(e instanceof CodeError)) console.error(e);
+    showErr('#errA', e instanceof CodeError ? e.message : 'не вышло применить код: ' + (e && e.message || e));
+  }
+}
+// ---------- роль B ----------
+async function makeAnswer() {
+  if (making) return;
+  showErr('#errB', '');
+  if (answered) { showErr('#errB', 'ответ уже создан — отправь его собеседнику (ниже). чтобы начать заново, нажми «назад».'); return; }
+  making = true; $('#makeAnswer').disabled = true;
+  const g = gen;
+  try {
+    const d = await decodeCode($('#offerIn').value, 'offer');
+    if (g !== gen) return;
+    readSettings(); ended = false; opened = false;
+    me = newEphemeral(); me.role = 'B'; peerBundle = d.bundle;
+    const cfg = await rtcConfig(); if (g !== gen) return;
+    const p = newPC(cfg); p.ondatachannel = ev => { chan = ev.channel; wireChannel(); };
+    await p.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+    const answer = await p.createAnswer(); await p.setLocalDescription(answer); await waitIce(p);
+    if (g !== gen || pc !== p) return;
+    const sdp = p.localDescription.sdp;
+    if (!/^a=candidate:/m.test(sdp) || (usedRelay && !/ typ relay/.test(sdp))) throw new Error(usedRelay ? 'ретранслятор не выдал адрес — проверь интернет и попробуй ещё раз.' : 'нет ни одного сетевого адреса — проверь интернет или wi-fi.');
+    $('#answerOut').value = await encodeCode('answer', me.bundle, sdp);
+    if (g !== gen) return;
+    $('#answerCard').hidden = false; $('#offerIn').readOnly = true; answered = true;
+    setStatus(toRuna($('#answerOut').value) ? 'ответ ушёл в чат руны — канал откроется сам.' : 'ответ готов: отправь его обратно и жди — канал откроется сам.', 'ok');
+    try { $('#answerCard').scrollIntoView({ block: 'nearest' }); } catch {}
+  } catch (e) {
+    if (g !== gen) return;
+    $('#makeAnswer').disabled = false; closeLink(); me = null; peerBundle = null;
+    if (!(e instanceof CodeError)) console.error(e);
+    showErr('#errB', e instanceof CodeError ? e.message : 'не вышло создать ответ: ' + (e && e.message || e));
+  } finally { making = false; }
+}
+
+// ---------- мелочи ----------
+function readSettings() { duressCode = $('#duress').value.trim(); }
+async function copyTo(text, btn, srcEl) {
+  const old = btn.textContent; let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch {}
+  if (!ok && srcEl) { try { srcEl.focus(); srcEl.select(); srcEl.setSelectionRange(0, srcEl.value.length); ok = !!document.execCommand('copy'); } catch {} }
+  btn.textContent = ok ? 'скопировано' : 'не вышло — выдели код и скопируй вручную';
+  setTimeout(() => btn.textContent = old, ok ? 1500 : 3500);
+}
+async function pasteInto(el, btn) {
+  const old = btn.textContent;
+  try {
+    const t = await navigator.clipboard.readText(); if (!t) throw new Error('пусто');
+    el.value = t; el.dispatchEvent(new Event('input')); btn.textContent = 'вставлено';
+  } catch { btn.textContent = 'вставь вручную: нажми на поле'; try { el.focus(); } catch {} }
+  setTimeout(() => btn.textContent = old, 2000);
+}
+function liveCheck(inputSel, hintSel, expect) {         // сразу после вставки видно, принят код или нет
+  const el = $(inputSel), hint = $(hintSel); let n = 0;
+  el.addEventListener('input', async () => {
+    const my = ++n, v = el.value.trim();
+    if (!v) { hint.hidden = true; return; }
+    let ok = true, msg = 'код распознан ✓';
+    try { await decodeCode(v, expect); } catch (e) { ok = false; msg = e instanceof CodeError ? e.message : BAD_CODE; }
+    if (my !== n) return;
+    hint.textContent = msg; hint.className = 'hint ' + (ok ? 'ok' : 'bad'); hint.hidden = false;
+  });
+}
+const wipeIfLive = () => { if (me || link || pc) { wipe(false); } };
+const runa = { via: null, bc: typeof BroadcastChannel === 'function' ? new BroadcastChannel('runa-session') : null };
+function toRuna(code) {
+  if (!runa.via || !runa.bc) return false;
+  runa.bc.postMessage({ t: 'send', via: runa.via, code });
+  return true;
+}
+function fromRuna() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  const via = q.get('via'), j = q.get('j');
+  if (via && /^[0-9a-f]{16}$/.test(via)) runa.via = via;
+  if (runa.bc) runa.bc.onmessage = e => {
+    const d = e.data || {};
+    if (d.t !== 'answer' || d.via !== runa.via || typeof d.code !== 'string' || !me || me.role !== 'A' || !pc || pc.signalingState !== 'have-local-offer' || linking) return;
+    $('#answerIn').value = d.code; $('#answerIn').dispatchEvent(new Event('input')); connectA();
+  };
+  if (j && /^[A-Za-z0-9_-]{100,12000}$/.test(j)) { $('#btnJoin').click(); $('#offerIn').value = j; $('#offerIn').dispatchEvent(new Event('input')); makeAnswer(); }
+  else if (q.get('go') === 'create' && runa.via) createSession();
+}
+
+function boot() {
+  if (booted) return; booted = true;
+  loadTurnConfig();
+  show('start'); setStatus('готово. создай сессию или присоединись.', 'ok');
+  $('#btnCreate').onclick = createSession;
+  $('#btnJoin').onclick = () => { if (stage !== 'start') return; readSettings(); ended = false; show('join'); setStatus('вставь код-приглашение, который прислал собеседник.');};
+  $('#backA').onclick = resetAll; $('#backB').onclick = resetAll;
+  $('#copyOffer').onclick = () => copyTo($('#offerOut').value, $('#copyOffer'), $('#offerOut'));
+  $('#copyAnswer').onclick = () => copyTo($('#answerOut').value, $('#copyAnswer'), $('#answerOut'));
+  $('#pasteA').onclick = () => pasteInto($('#answerIn'), $('#pasteA'));
+  $('#pasteB').onclick = () => pasteInto($('#offerIn'), $('#pasteB'));
+  for (const id of ['#offerOut', '#answerOut']) $(id).addEventListener('focus', e => { try { e.target.select(); } catch {} });
+  liveCheck('#answerIn', '#hintA', 'answer'); liveCheck('#offerIn', '#hintB', 'offer');
+  $('#connectA').onclick = connectA;
+  $('#makeAnswer').onclick = makeAnswer;
+  $('#sasOk').onclick = () => {
+    if (!link) return;
+    const go = () => {
+      if (!link) return;                                // сессию успели закрыть, пока рисовалась галочка
+      show('chat'); setStatus(''); startTimer(); enableChat(); link.start();
+      setPill(usedRelay ? 'через ретранслятор · ip скрыт' : 'соединено напрямую', false);   // соединение установилось ещё на экране сверки
+      if (matchMedia('(pointer:fine)').matches) $('#msg').focus();
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+    $('#sasDone').hidden = false; $('#sasOk').disabled = true;
+    setTimeout(() => { $('#sasOk').disabled = false; go(); }, 420);
+  };
+  $('#sasBad').onclick = () => endSession('коды не совпали — сессия закрыта.');
+  $('#send').onclick = sendMsg;
+  $('#msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendMsg(); } });
+  $('#attach').onclick = () => $('#file').click();
+  $('#stkBtn').hidden = !PACK.length;
+  $('#stkBtn').onclick = () => toggleStickers();
+  $('#file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) sendFile(f); e.target.value = ''; });
+  $('#endNow').onclick = () => endSession('сессия завершена вручную.');
+  $('#again').onclick = () => location.reload();
+  $('#home').onclick = () => { if (window.opener && !window.opener.closed) window.close(); else location.href = './app.html'; };
+  addEventListener('pagehide', wipeIfLive); addEventListener('beforeunload', wipeIfLive);
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });   // вернулись из кэша «назад» — состояние стёрто, начинаем чисто
+  fromRuna();
+}
+if (cryptoReady) boot();
+</script>
+</body>
+</html>

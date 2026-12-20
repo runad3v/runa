@@ -1,0 +1,6 @@
+# Пример того, что deploy-site.sh пишет в /etc/caddy/runa-headers.conf (из ../../miniapp/_headers)
+header Content-Security-Policy `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://85-192-26-29.sslip.io; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+header Referrer-Policy `no-referrer`
+header X-Content-Type-Options `nosniff`
+header Permissions-Policy `camera=(), microphone=(), geolocation=(), payment=(), usb=()`
+header Cross-Origin-Resource-Policy `same-origin`

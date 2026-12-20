@@ -1,0 +1,84 @@
+{
+  "name": "runa-desktop",
+  "productName": "runa",
+  "version": "0.2.2",
+  "description": "runa — мессенджер без номера, почты и имени. приложение для windows со встроенным tor.",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare-app": "python prepare.py",
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "net.lowvisibility.runa",
+    "productName": "runa",
+    "copyright": "runa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "bridges.js",
+      "tray.ico",
+      "main.js",
+      "tor.js",
+      "guard.js",
+      "update.js",
+      "verify.js",
+      "status.html",
+      "status.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-web",
+        "to": "web"
+      },
+      {
+        "from": "app-tor",
+        "to": "tor"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "runa-setup-${version}.exe",
+      "deleteAppDataOnUninstall": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049",
+      "shortcutName": "runa",
+      "uninstallDisplayName": "runa"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "45.7.0",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
+  }
+}

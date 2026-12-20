@@ -1,0 +1,42 @@
+/* Общие токены runa: цвета, радиусы, движение. Подключают index.html и session.html.
+   Тёмная тема — основная. Акцент и тему выбирает пользователь (theme.js, настройка не секретная). */
+:root{
+  color-scheme:dark;
+  /* запасные значения «ночи» с индиго; настоящую палитру из цвета акцента считает theme.js до первой отрисовки */
+  --bg:#0b0c18; --surface:#141624; --raise:#1e202f; --raise2:#2a2c3d;
+  --hair:#222431; --hair2:#383b4a; --ink:#f4f5fa; --muted:#a9adc0; --faint:#9da0b2;
+  --on-ink:#0b0c18; --ink-hover:#ffffff; --on-ink-muted:#494c5b;
+  --accent:#8a93fa; --on-accent:#090a22; --fill:#6267ca; --on-fill:#ffffff; --me:#4a4e9b; --on-me:#f9fafe; --them:#1f2231; --me-mix:42%;
+  --glass:rgba(21,23,36,.62); --glass-line:rgba(255,255,255,.08); --glass-shine:rgba(255,255,255,.2);
+  --pill:rgba(138,147,250,.2); --pill-shine:rgba(255,255,255,.22);
+  --shadow:0 12px 36px rgba(0,0,0,.42); --scrim:rgba(0,0,0,.55);
+  --good:#7bd88f; --bad:#ec7f78; --on-bad:#160707;
+  --good-line:#2c5a38; --bad-line:#6c3633; --danger-line:#6c3633; --danger-wash:rgba(232,118,111,.09); --danger-hover:rgba(232,118,111,.12);
+  --focus:var(--accent); --ava-l:38%; --knob:#ffffff; --gb:24px;
+  --f-body:"Onest",-apple-system,system-ui,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r:16px; --r-lg:22px; --nav-h:68px; --r-card:16px; --fs:16px; --bub-r:18px;
+  /* движение: пружины; точную кривую (linear() из расчёта пружины) ставит js/fx.js, здесь — запасная */
+  --t-fast:150ms; --t-med:220ms; --t-slow:300ms;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --spring:cubic-bezier(.34,1.3,.4,1); --spr:var(--spring); --sprd:480ms; --sps:var(--ease); --spsd:380ms;
+}
+@supports (transition-timing-function:linear(0,1)){
+  :root{--spring:linear(0,.035,.123,.241,.374,.506,.631,.742,.836,.912,.97,1.013,1.041,1.059,1.067,1.068,1.064,1.057,1.049,1.04,1.031,1.023,1.016,1.009,1.005,1.001,.998,.997,.996,.995,.995,.996,1)}
+}
+[data-theme="light"]{
+  color-scheme:light;
+  --good:#1b7038; --bad:#b0352d; --on-bad:#ffffff;
+  --good-line:#9fcbab; --bad-line:#e0aaa5; --danger-line:#e0aaa5; --danger-wash:rgba(176,53,45,.05); --danger-hover:rgba(176,53,45,.09);
+}
+
+/* только для экранного диктора */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* уведомление снизу вместо системных окон alert */
+.toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 34px + env(safe-area-inset-bottom));z-index:90;transform:translateX(-50%);max-width:min(88vw,420px);
+  background:var(--raise2);color:var(--ink);border:1px solid var(--hair2);border-radius:14px;padding:11px 16px;font-size:14px;line-height:1.4;text-align:center;box-shadow:var(--shadow);
+  animation:toastIn var(--t-med) var(--spring)}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

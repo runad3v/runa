@@ -1,0 +1,71 @@
+// Формальная модель протокола runa (PQXDH-инициализация + первое сообщение рэтчета)
+// для символьного верификатора Verifpal (https://verifpal.com).
+//
+// Запуск:  verifpal verify runa.vp
+//
+// Моделируется активный (Dolev–Yao) атакующий. ML-KEM абстрагирован как
+// PKE с получателем-единственным расшифровщиком (корректная абстракция KEM:
+// общий секрет sspq доступен только владельцу закрытого ключа Боба).
+//
+// Проверяем:
+//   • confidentiality  — текст первого сообщения;
+//   • authentication   — сообщение, полученное Бобом, действительно от Алисы;
+//   • forward secrecy  — после компрометации ВСЕХ долговременных ключей Боба
+//                        (phase 1) прежний текст (из phase 0) остаётся тайным.
+
+attacker[active]
+
+principal Bob[
+	knows private b_x          // долговременный X25519 секрет
+	knows private b_kem        // долговременный ML-KEM секрет (как PKE-ключ)
+	b_X = G^b_x                // публичный X25519
+	b_KEM = G^b_kem            // публичный «ключ инкапсуляции» (абстракция ek)
+]
+
+Bob -> Alice: [b_X], [b_KEM]   // бандл Боба (публичный; проверяется отпечатком/SAS — guarded)
+
+principal Alice[
+	generates e_x              // эфемерный X25519 секрет
+	generates sspq             // общий секрет ML-KEM (абстракция encapsulate)
+	generates dhs_x            // ratchet-ключ DHs (первый шаг рэтчета)
+	generates msg              // сам секрет — текст первого сообщения
+
+	e_X = G^e_x                // эфемерный публичный
+	dhs_X = G^dhs_x
+	kem_ct = PKE_ENC(b_KEM, sspq)        // инкапсуляция: только Боб вскроет
+	dh = b_X^e_x                         // X25519(e, Bob)
+	sk = HKDF(nil, CONCAT(sspq, dh), <<runa-pqxdh-v1>>)         // корневой ключ PQXDH
+	rk_ck = HKDF(sk, dhs_X^b_x_pub0, <<runa-ratchet-rk-v1>>)    // первый DH-ратчет (см. примечание)
+	mk = MAC(rk_ck, <<1>>)                                       // message key
+	ad = CONCAT(e_X, kem_ct, dhs_X)
+	c = AEAD_ENC(mk, msg, ad)
+]
+
+// Первое сообщение: handshake (e_X, kem_ct) + ratchet-заголовок (dhs_X) + шифртекст.
+Alice -> Bob: e_X, kem_ct, dhs_X, c
+
+principal Bob[
+	generates b_x_pub0_seed    // служебное (см. примечание о моделировании DH-ратчета)
+	sspq_b = PKE_DEC(b_kem, kem_ct)
+	dh_b = e_X^b_x
+	sk_b = HKDF(nil, CONCAT(sspq_b, dh_b), <<runa-pqxdh-v1>>)
+	rk_ck_b = HKDF(sk_b, dhs_X^b_x, <<runa-ratchet-rk-v1>>)
+	mk_b = MAC(rk_ck_b, <<1>>)
+	ad_b = CONCAT(e_X, kem_ct, dhs_X)
+	msg_dec = AEAD_DEC(mk_b, c, ad_b)?
+]
+
+// --- Forward secrecy: позже атакующий получает ВСЕ долговременные ключи Боба ---
+phase[1]
+principal Bob[ leaks b_x, b_kem ]
+
+queries[
+	confidentiality? msg
+	authentication? Alice -> Bob: c
+	freshness? msg
+]
+
+// Примечание о моделировании: в реальном коде первый DH-ратчет использует пару
+// Боба как стартовый DHr и эфемерный dhs Алисы; в символьной модели это показано
+// как общий DH (dhs_X^b_x) — достаточно для свойств секретности/аутентификации/FS,
+// т.к. ключ сообщения зависит И от sspq (пост-квант), И от классического DH.
