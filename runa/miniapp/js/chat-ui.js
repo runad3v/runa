@@ -1,6 +1,6 @@
 // runa: интерфейс чатов и групп. Логика и криптография — в chat-core.js, здесь только экран и ритм опроса.
-import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=70';   // версия в адресе: см. sw.js
-import { prepareFile, sniff } from './media.js?v=70';
+import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=71';   // версия в адресе: см. sw.js
+import { prepareFile, sniff } from './media.js?v=71';
 import { PACK } from '../stickers/pack.js';
 
 const SLOT_MS = 1500;   // ровный ритм: одна запись и один опрос раз в ~1,5 с, независимо от того, пишешь ли ты
@@ -136,7 +136,7 @@ export function mountChat(app, mailboxUrl) {
   // воркер не загрузился — всё ожидающее переходит на обычный таймер: ритм не встаёт
   const waits = new Map();
   let ticker = null;
-  try { ticker = new Worker('./js/beat.js?v=70'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
+  try { ticker = new Worker('./js/beat.js?v=71'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
   function later(id, f, ms) {
     if (!ticker) return setTimeout(f, ms);
     waits.set(id, f); ticker.postMessage({ id, ms });

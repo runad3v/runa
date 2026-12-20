@@ -7,7 +7,7 @@
 <meta name="description" content="runa — a messenger without a phone number, email or name. messages are encrypted on your device and hidden in a steady stream of packets.">
 <meta name="theme-color" content="#0b0b0a">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-MOs580knL+Hqu96fj7IkryPMBSPnrYWAxKrCLxDAWuE=' 'sha256-s4gP7+QZcbIcdb5ZIQoyycftKpOI09I2g2yDp2ObeIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-MOs580knL+Hqu96fj7IkryPMBSPnrYWAxKrCLxDAWuE=' 'sha256-ZL7+RqU8CUukNz2vbL8yOeNLllx0cCYopFr2e+Pt8C8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -78,7 +78,7 @@ html{scroll-padding-top:16px}
 .fbrand p{margin:0;max-width:34ch;line-height:1.55}
 .fmark{display:inline-flex;align-items:center;gap:10px;color:var(--ink)!important;border:0!important;margin-bottom:2px}
 .fmark b{font-size:20px;font-weight:600;letter-spacing:-.02em}
-.gh{display:inline-flex;align-items:center;gap:8px}
+.gh a{display:inline-flex;align-items:center;gap:8px}
 .gh[aria-disabled=true]{color:var(--dim)!important;pointer-events:none}
 .gh small{font-size:11px;padding:1px 6px;border:1px solid var(--line);color:var(--dim)}
 .fbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px;margin-top:30px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
@@ -202,7 +202,7 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 <header class="hero" id="top">
 <div class="top pad"><div class="box">
 <a class="mark" href="#">runa</a>
-<span class="tr"><a class="lang" href="./?about" hreflang="ru" lang="ru">продолжить на русском</a><a class="rel" id="rel" href="https://api.lowvisibility.net/r/journal" aria-label="current release"><i aria-hidden="true"></i><span>release <b id="relV">69</b></span><span class="fp" id="relS">· 37ba-8d33</span></a></span>
+<span class="tr"><a class="lang" href="./?about" hreflang="ru" lang="ru">продолжить на русском</a><a class="rel" id="rel" href="https://api.lowvisibility.net/r/journal" aria-label="current release"><i aria-hidden="true"></i><span>release <b id="relV">70</b></span><span class="fp" id="relS">· 90ae-7766</span></a></span>
 </div></div>
 <canvas id="ascii" role="img" aria-label="the runa sign in 3d, built from characters of its own code"></canvas>
 <div class="lead pad"><div class="box">
@@ -246,7 +246,7 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 <div class="fcol fbrand">
 <a class="fmark" href="#top" aria-label="runa — back to top"><svg width="30" height="30" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M37 19 23 46 50 85 77 46 63 19"/></svg><b>runa</b></a>
 <p>a messenger without a number, email or name. keys stay on your device.</p>
-<p class="fsub" id="relLine">release 69 · 37ba-8d33-dab9-7a42</p>
+<p class="fsub" id="relLine">release 70 · 90ae-7766-02a6-c1c2</p>
 </div>
 <nav class="fcol fgrid" aria-label="install"><h3>install</h3>
 <a class="fi" href="#get" data-go="win"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5 10 4.5v7H3zM12 4.2 21 3v8.5h-9zM3 12.5h7v7L3 18.5zM12 12.5h9V21l-9-1.2z"/></svg>windows</a>
@@ -258,10 +258,8 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 </nav>
 <nav class="fcol" aria-label="verify"><h3>verify</h3>
 <a href="https://api.lowvisibility.net/r/journal">release log</a>
-<a class="gh" aria-disabled="true" role="link"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>github <small>soon</small></a>
-<a href="https://github.com/runad3v/runa" rel="noopener noreferrer" target="_blank">source · github</a>
-<a href="https://api.lowvisibility.net/dl/runa-src.tar.gz">source · tar.gz</a>
-<span class="fsub"><a href="https://api.lowvisibility.net/dl/runa-src.tar.gz.sig.json">signature</a> · <a href="https://api.lowvisibility.net/dl/runa-src.tar.gz.sha256">sha256</a> · <span class="nw">agpl-3.0</span></span>
+<span class="gh"><a href="https://github.com/runad3v/runa" rel="noopener noreferrer" target="_blank"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>github</a></span>
+<span class="fsub"><a href="https://api.lowvisibility.net/dl/runa-src.tar.gz">source tar.gz</a> · <a href="https://api.lowvisibility.net/dl/runa-src.tar.gz.sig.json">signature</a> · <span class="nw">agpl-3.0</span></span>
 </nav>
 <div class="fcol"><h3>addresses</h3>
 <span>lowvisibility.net</span>
@@ -277,7 +275,7 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 {
 const EXE = 'runa-setup-0.2.2.exe', EXE_SHA = '9161e174a6fe4598d4e005fa3b1ede04bd7f5bc007cdf015ffe2be57b1c22b62';
 const APK = 'runa-android-0.1.3.apk', APK_SHA = '655a1992b99098b16b77704d7e7eaa4e78d296cff1947733af708d6971495fd4';
-const KNOWN = { v: 69, fp: '37ba-8d33-dab9-7a42' };
+const KNOWN = { v: 70, fp: '90ae-7766-02a6-c1c2' };
 const ONION = 'http://runa5sgyybv5ej54r5pjviuaye4mnbde5f3ot5vvq2mwokt2pd5ah5id.onion', I2P = 'http://ofxunynpzhvgx4ssl3yjb4fqe7iv52kp7aodqihize7bqx6ejbjq.b32.i2p';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
