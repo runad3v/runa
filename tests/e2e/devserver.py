@@ -103,7 +103,7 @@ def make_handler(root, headers, mailbox=None, cred=None, behaviour=None, signer=
 
         def end_headers(self):
             path = urllib.parse.urlsplit(self.path).path
-            if not path.startswith('/q/'):
+            if not path.startswith('/q/') and path not in behaviour.get('raw', {}):   # злой сервер защитных заголовков к своей странице не добавит
                 local = (self.headers.get('Host') or '').split(':')[0] in ('127.0.0.1', 'localhost')
                 for k, v in headers:                     # как Caddy: на адресе по http (.onion) HSTS и COOP не шлются
                     if local or k.lower() not in ('strict-transport-security', 'cross-origin-opener-policy'):
@@ -170,6 +170,8 @@ def make_handler(root, headers, mailbox=None, cred=None, behaviour=None, signer=
                 return self._plain(200, behaviour['journal'], Content_Type='text/plain; charset=utf-8', Cache_Control='no-store')
             if path == '/turn-config.json' and behaviour.get('turn_config') is not None:
                 return self._plain(200, behaviour['turn_config'], Content_Type='application/json', Cache_Control='no-store')
+            if path in behaviour.get('raw', {}):                  # сервер отдаёт на адресе руны что-то своё, мимо подписанного выпуска
+                return self._plain(200, behaviour['raw'][path], Content_Type='text/html; charset=utf-8', Cache_Control='no-store')
             if path in behaviour.get('fail', ()):
                 return self._plain(502, b'bad gateway')
             if path in behaviour.get('redirect', {}):

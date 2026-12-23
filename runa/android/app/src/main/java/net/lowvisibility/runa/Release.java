@@ -39,7 +39,7 @@ final class Release {
 
     private static final byte[] SPKI_P256 = hex("3059301306072a8648ce3d020106082a8648ce3d030107034200");
 
-    private Release(int v, String journal, String mh, String raw) { this.v = v; this.journal = journal; this.mh = mh; this.raw = raw; }
+    Release(int v, String journal, String mh, String raw) { this.v = v; this.journal = journal; this.mh = mh; this.raw = raw; }
 
     static Keys keys(String swJs) throws Exception {
         Matcher pub = Pattern.compile("const PUB = '([A-Za-z0-9+/=]+)'").matcher(swJs), pq = Pattern.compile("const PQPUB = '([A-Za-z0-9+/=]+)'").matcher(swJs);
@@ -125,6 +125,22 @@ final class Release {
         return !f.isEmpty() && !f.startsWith("/") && !f.contains("..") && !f.contains("\\") && f.matches("[A-Za-z0-9._/-]+");
     }
 
+    private boolean intact(File dir) throws IOException {
+        for (Map.Entry<String, String> e : files.entrySet()) {
+            File f = new File(dir, e.getKey());
+            if (!safeName(e.getKey()) || !f.isFile() || !sha256Hex(Files.readAllBytes(f.toPath())).equals(e.getValue())) return false;
+        }
+        return true;
+    }
+
+    private static boolean downloaded(File userDir, Release rel) {
+        try {
+            File dir = new File(new File(userDir, "releases"), String.valueOf(rel.v));
+            return new JSONObject(new String(Files.readAllBytes(new File(userDir, "current.json").toPath()), StandardCharsets.UTF_8)).getInt("v") == rel.v
+                && rel.raw.equals(new String(Files.readAllBytes(new File(dir, "release.json").toPath()), StandardCharsets.UTF_8)) && rel.intact(dir);
+        } catch (Exception e) { return false; }
+    }
+
     // Встроенный выпуск лежит в APK (assets/web) и защищён подписью APK, обновлённый — в files/releases/<v>.
     static Release current(AssetManager am, File userDir, Keys k) throws Exception {
         Release best = parse(k, readAsset(am, "web/release.json"));
@@ -132,12 +148,7 @@ final class Release {
             int cur = new JSONObject(new String(Files.readAllBytes(new File(userDir, "current.json").toPath()), StandardCharsets.UTF_8)).getInt("v");
             File dir = new File(new File(userDir, "releases"), String.valueOf(cur));
             Release r = parse(k, new String(Files.readAllBytes(new File(dir, "release.json").toPath()), StandardCharsets.UTF_8));
-            boolean all = true;
-            for (Map.Entry<String, String> e : r.files.entrySet()) {
-                File f = new File(dir, e.getKey());
-                if (!safeName(e.getKey()) || !f.isFile() || !sha256Hex(Files.readAllBytes(f.toPath())).equals(e.getValue())) { all = false; break; }
-            }
-            if (r.v == cur && r.v > best.v && all) { r.dir = dir; best = r; }
+            if (r.v == cur && r.v > best.v && r.intact(dir)) { r.dir = dir; best = r; }
         } catch (Exception ignored) { }
         return best;
     }
@@ -148,6 +159,7 @@ final class Release {
         String text = new String(site.get(siteBase + "/release.json"), StandardCharsets.UTF_8);
         Release rel = parse(k, text);
         if (rel.v <= have.v) return 0;
+        if (downloaded(userDir, rel)) return rel.v;
         if (have.journal.isEmpty()) throw new Exception("у текущего выпуска нет журнала");
         listed(new String(journal.get(have.journal), StandardCharsets.UTF_8), rel);
         File root = new File(userDir, "releases"), part = new File(root, rel.v + ".part"), done = new File(root, String.valueOf(rel.v));

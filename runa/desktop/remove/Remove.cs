@@ -43,6 +43,7 @@ static class Remove
         foreach (var d in dirs) Wipe(d);
         Wipe(Path.Combine(AppData, "runa"));
         Wipe(Path.Combine(Local, "runa-updater"));
+        Wipe(Path.Combine(Local, "runa-desktop-updater"));
         WipeFiles(Path.Combine(Home, "Desktop"), "runa.lnk");
         WipeFiles(Path.Combine(AppData, @"Microsoft\Windows\Start Menu\Programs"), "runa.lnk");
         WipeFiles(Path.Combine(AppData, @"Microsoft\Windows\Recent"), "runa-setup*", "runa-remove*", "runa.lnk");

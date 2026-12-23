@@ -9,14 +9,35 @@ const path = require('path');
 const MODES = ['direct', 'snowflake', 'obfs4', 'meek'], LANES = 32;
 const STALL_MS = { direct: 20000 }, stallOf = mode => STALL_MS[mode] || 45000;
 
-function freePort() {
-  return new Promise((ok, no) => {
-    const s = net.createServer();
-    s.once('error', no);
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
-  });
+// Свободные порты: занимаем все сразу и отпускаем вместе. По одному система иногда выдавала один и тот же порт дважды, Tor на
+// повторе не запускался, и руна зря уходила пробовать мосты.
+async function freePorts(n) {
+  const open = [];
+  try {
+    for (let i = 0; i < n; i++) open.push(await new Promise((ok, no) => { const s = net.createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => ok(s)); }));
+    return open.map(s => s.address().port);
+  } finally { await Promise.all(open.map(s => new Promise(ok => s.close(ok)))); }
 }
 
+// Tor на Windows читает пути из настройки и аргументов в кодировке системы (cp1251), а мы пишем utf-8: при имени пользователя
+// «Мария» каталог данных уезжал в папку с кракозябрами, руна не находила cookie и не подключалась. Поэтому tor получает пути
+// от своей рабочей папки — между папкой программы и папкой данных обычно только латиница (..\..\Roaming\runa\tor).
+const ascii = s => /^[\x20-\x7e]*$/.test(s);
+function shortPath(p) {
+  try {
+    const out = require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:RUNA_DIR).ShortPath'],
+      { env: Object.assign({}, process.env, { RUNA_DIR: p }), windowsHide: true, timeout: 15000 }).toString().trim();
+    return out && ascii(out) ? out : null;
+  } catch { return null; }
+}
+function torPath(cwd, p) {
+  const r = path.relative(cwd, p);
+  if (r && ascii(r) && !path.isAbsolute(r)) return r;
+  if (ascii(p)) return p;
+  return shortPath(p) || p;
+}
+
+// data — путь для tor от рабочей папки dir (torPath)
 function torrc(dir, data, port, ctl, mode, custom, lanes = []) {
   const pt = path.join(dir, 'pt'), cfg = JSON.parse(fs.readFileSync(path.join(pt, 'pt_config.json'), 'utf8'));
   const lines = [
@@ -30,11 +51,12 @@ function torrc(dir, data, port, ctl, mode, custom, lanes = []) {
     '__OwningControllerProcess ' + process.pid,
     'AvoidDiskWrites 1',
     'SafeLogging 1',
-    'GeoIPFile ' + path.join(dir, 'data', 'geoip'),
-    'GeoIPv6File ' + path.join(dir, 'data', 'geoip6'),
+    'GeoIPFile ' + path.join('data', 'geoip'),
+    'GeoIPv6File ' + path.join('data', 'geoip6'),
     'Log notice file ' + path.join(data, 'tor.log')
   ];
-  const lyre = path.join(pt, 'lyrebird.exe');
+  // Tor режет эту строку по пробелам и кавычек не понимает (gitlab.torproject.org/tpo/core/tor/-/issues/40606): путь от рабочей папки.
+  const lyre = path.join('pt', 'lyrebird.exe');
   const bridges = mode === 'custom' || mode === 'fresh' ? custom : mode === 'direct' ? [] : Array.isArray(cfg.bridges[mode]) ? cfg.bridges[mode] : [];
   if (bridges.length) {
     lines.push('UseBridges 1');
@@ -87,25 +109,26 @@ function startOrder(pref, hasFresh, last) {
 }
 
 class Tor {
-  constructor(dir, data, onStatus) { this.dir = dir; this.data = data; this.onStatus = onStatus || (() => {}); this.proc = null; this.port = 0; }
+  constructor(dir, data, onStatus) { this.dir = dir; this.data = data; this.onStatus = onStatus || (() => {}); this.onLost = () => {}; this.proc = null; this.port = 0; this.lanePorts = []; }
 
   async startOne(mode, custom) {
     this.stop();
     fs.mkdirSync(this.data, { recursive: true });
-    this.port = await freePort();
-    this.lanePorts = [];
-    for (let i = 0; i < LANES; i++) this.lanePorts.push(await freePort());
-    const ctl = await freePort(), cookie = path.join(this.data, 'control_auth_cookie'), rc = path.join(this.data, 'torrc');
+    const [port, ctl, ...lanes] = await freePorts(LANES + 2);
+    this.port = port; this.lanePorts = lanes;
+    const cookie = path.join(this.data, 'control_auth_cookie'), rc = path.join(this.data, 'torrc');
     try { fs.unlinkSync(cookie); } catch {}
-    fs.writeFileSync(rc, torrc(this.dir, this.data, this.port, ctl, mode, custom, this.lanePorts));
-    const proc = spawn(path.join(this.dir, 'tor.exe'), ['-f', rc], { windowsHide: true, stdio: 'ignore' });
+    if (!this.rel) this.rel = torPath(this.dir, this.data);
+    fs.writeFileSync(rc, torrc(this.dir, this.rel, this.port, ctl, mode, custom, this.lanePorts));
+    const proc = spawn(path.join(this.dir, 'tor.exe'), ['-f', path.join(this.rel, 'torrc')], { windowsHide: true, stdio: 'ignore', cwd: this.dir });
     this.proc = proc;
     return new Promise((ok, no) => {
       let last = Date.now(), pct = -1, done = false, c = null, busy = false;
       const fail = why => { if (done) return; done = true; clearInterval(t); if (c) c.close(); this.stop(); no(new Error(why)); };
       const t = setInterval(async () => {
-        if (done || busy) return;
-        if (Date.now() - last > stallOf(mode)) return fail('нет продвижения');
+        if (done) return;
+        if (Date.now() - last > stallOf(mode)) return fail('нет продвижения');   // до проверки busy: управляющий порт мог замолчать посреди ответа
+        if (busy) return;
         busy = true;
         try {
           if (!c) { if (!fs.existsSync(cookie)) return; c = control(ctl, cookie); await c.open(); }
@@ -113,7 +136,7 @@ class Tor {
           if (ph && ph.pct > pct) {
             pct = ph.pct; last = Date.now();
             this.onStatus({ mode, pct, text: ph.text });
-            if (pct >= 100 && !done) { done = true; clearInterval(t); c.close(); ok(this.port); }
+            if (pct >= 100 && !done) { done = true; clearInterval(t); c.close(); this.watch(proc); ok(this.port); }
           }
         } catch { if (c) c.close(); c = null; }
         finally { busy = false; }
@@ -133,7 +156,13 @@ class Tor {
     throw err || new Error('tor не запустился');
   }
 
-  stop() { if (this.proc) { try { this.proc.kill(); } catch {} this.proc = null; } }
+  // Tor уже работал и упал сам (антивирус, нехватка памяти): stop() убирает this.proc раньше, поэтому нашу остановку не путаем
+  watch(proc) {
+    const gone = () => { if (this.proc !== proc) return; this.proc = null; this.port = 0; this.lanePorts = []; this.onLost(); };
+    if (typeof proc.exitCode === 'number' || proc.signalCode) setImmediate(gone); else proc.once('exit', gone);
+  }
+
+  stop() { if (this.proc) { try { this.proc.kill(); } catch {} this.proc = null; } this.port = 0; this.lanePorts = []; }
 }
 
-module.exports = { Tor, MODES, LANES, parseBridges, torrc, startOrder, stallOf };
+module.exports = { Tor, MODES, LANES, parseBridges, torrc, torPath, startOrder, stallOf, freePorts };

@@ -9,6 +9,10 @@ export const RX_SET = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 export const INVITE_DIGITS = 10;
 const NONCE = 12, TAG = 16, X_PUB = 32, BUNDLE = 1216, FP_LEN = 8, KEM_CT = 1088;
 const STATE_KEY = 'runa_chats_v1', HIST_PREFIX = 'runa_hist_v1:', HIST_MAX = 500, SKIP_KEEP = 300;
+// Память браузера под переписку — около 5 млн знаков на всех. Один собеседник не должен занять её целиком: на чат не больше
+// HIST_CHARS, лишнее уходит с начала. HIST_MIN — столько последних сообщений остаётся в чате при любой нехватке места.
+export const HIST_CHARS = 1_000_000;
+const HIST_MIN = 20;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const te = new TextEncoder(), td = new TextDecoder();
 export const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
@@ -18,6 +22,9 @@ const unb64u = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((
 const hex = u => [...u].map(x => x.toString(16).padStart(2, '0')).join('');
 const cat = (...a) => { let n = 0; for (const x of a) n += x.length; const o = new Uint8Array(n); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// Случай, от которого зависит прикрытие (куда уйдёт шум, порядок записей, дорожка, задержка), — из криптографического источника:
+// внутреннее состояние Math.random восстанавливается по нескольким выданным числам, и по нему шум отделили бы от настоящего.
+const rnd = () => { const b = crypto.getRandomValues(new Uint32Array(2)); return (b[0] * 2097152 + (b[1] >>> 11)) / 9007199254740992; };
 const ROTATE_MS = 3 * 864e5, OLD_QUEUE_MS = 8 * 864e5, NOISE_TO_PEER = 0.05;
 const GID_RE = /^g[0-9a-f]{32}$/, MAX_PARKED = 16, MAX_LATER = 200, PARK_TTL = 7 * 864e5;
 const FRAG_RE = /^[0-9a-f]{16}$/, FRAG_MAX = 32, FRAG_KEEP = 3, FRAG_BYTES = 120000, FRAG_TTL = 864e5;   // чужие части не забьют память
@@ -43,6 +50,7 @@ const FILE_RE = /^[0-9a-f]{16}$/, FILE_PKT = 0xf1, RF_PER_PEER = 8, REPAIR_MS = 
 // Поток начинается со свежего пакета собеседника и гаснет через HOT_MS тишины. Ещё WARM_MS после этого раз в ~минуту
 // уходит одиночный заполнитель: если собеседник снова в сети, поток оживёт сам, без нового сообщения.
 const COVER_PKT = 0xf0, HOT_MS = 25e3, WARM_MS = 30 * 60e3, PING_MS = 60e3, SKEW_S = 40;
+const FEED_BATCH = 6;                                          // столько лент в пачке у mailbox_server.py (FEED_SLOTS)
 const THUMB_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/, MIME_RE = /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,80}$/;
 // имя файла: без управляющих символов и разворота текста (иначе «gpj.exe» показался бы как «exe.jpg»), без путей
 export const cleanFileName = x => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩\/\\:*?"<>|]/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 120) : '';
@@ -116,6 +124,7 @@ export function createNet(base, fetchImpl = (...a) => fetch(...a), opt = {}) {
     } catch (e) { throw e && e.name === 'AbortError' ? new NetError('сервер не ответил вовремя') : e; }
     finally { clearTimeout(t); }
   };
+  let feedBatch = false;                                      // почта старая: ленты читаются только пачкой
   const pad4k = body => { body.p = ''; const len = JSON.stringify(body).length; body.p = 'x'.repeat(4096 - (len % 4096)); return body; };   // запрос кратен 4 КБ, как запись и опрос
   return {
     health: async () => { const r = await call('/health', {}); return r.ok; },
@@ -160,7 +169,18 @@ export function createNet(base, fetchImpl = (...a) => fetch(...a), opt = {}) {
     ack: (r, ids) => json('/ack', { r, ids }),
     del: tokens => json('/del', { r: tokens }),
     feedNew: async () => { const r = await call('/feed/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pad4k({})) }); if (r.status !== 201) throw new NetError('сервер: ' + r.status); return r.json(); },
-    feedRead: async slots => (await json('/feed/read', pad4k({ s: slots }))).r,
+    // По дорожкам Tor лента читается отдельным запросом. Почта до выпуска 72 принимала только пачку ровно из шести и на одну
+    // отвечала 400: тогда дополняем пустышками до шести и запоминаем это до перезапуска.
+    feedRead: async slots => {
+      if (slots.length < FEED_BATCH && !feedBatch) {
+        const r = await call('/feed/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pad4k({ s: slots })) });
+        if (r.ok) return (await r.json()).r;
+        if (r.status !== 400) throw new NetError('сервер: ' + r.status);
+        feedBatch = true;
+      }
+      const full = slots.concat(Array.from({ length: Math.max(0, FEED_BATCH - slots.length) }, () => [b64u(crypto.getRandomValues(new Uint8Array(16))), 0]));
+      return (await json('/feed/read', pad4k({ s: full }))).r.slice(0, slots.length);
+    },
     feedKeep: async body => { const r = await call('/feed/keep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pad4k(body)) }); if (!r.ok) throw new NetError('сервер: ' + r.status); },
     feedDel: async body => { const r = await call('/feed/del', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pad4k(body)) }); if (!r.ok) throw new NetError('сервер: ' + r.status); },
     dir: async (op, body) => { const r = await call('/dir/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pad4k(body)) }); let d = {}; try { d = await r.json(); } catch {} return { status: r.status, d }; },
@@ -183,7 +203,7 @@ export function createLaneNet(lanes, fetchImpl = (...a) => fetch(...a)) {
   const out = { lanes: nets.length, at: i => nets[((i % nets.length) + nets.length) % nets.length],
     // цепочка Tor к адресу .onion строится 5–15 с: простаивающие дорожки держим «тёплыми» коротким запросом
     warm: idle => { const t = Date.now(); nets.forEach((n, i) => { if (t - used[i] > idle) n.health().catch(() => {}); }); } };
-  for (const k of Object.keys(nets[0])) if (typeof nets[0][k] === 'function') out[k] = (...a) => { const n = nets[Math.floor(Math.random() * nets.length)]; return n[k].apply(n, a); };
+  for (const k of Object.keys(nets[0])) if (typeof nets[0][k] === 'function') out[k] = (...a) => { const n = nets[Math.floor(rnd() * nets.length)]; return n[k].apply(n, a); };
   return out;
 }
 
@@ -288,7 +308,7 @@ export function createChat(deps) {
   // сервер связал бы двоих. Поэтому отчёт едет вместе с твоим ответом этому человеку, а если ответа нет — сам,
   // в случайный момент через 20–60 с. В тестах (receiptP: 1) — сразу.
   const receiptP = deps.receiptP === undefined ? null : deps.receiptP;
-  const rcptWait = () => 20e3 + Math.random() * 40e3;
+  const rcptWait = () => 20e3 + rnd() * 40e3;
   const AAD = te.encode('runa-mbox-v1'), SEAL_INFO = te.encode('runa-mbox-seal-v1'), FILE_AAD = te.encode('runa-file-v1');
   // файлы на устройстве: put/get/del/delPrefix/list. В браузере — IndexedDB под ключом хранилища (index.html), в тестах — память
   const blobs = deps.blobs || memBlobs();
@@ -347,15 +367,30 @@ export function createChat(deps) {
   }
 
   // ---------- хранение ----------
-  function persist() { if (!store.save(STATE_KEY, S)) throw new StorageFull('память заполнена'); }
+  function persist() { saveOrTrim(() => store.save(STATE_KEY, S)); }
   function load() { S = Object.assign(fresh(), store.load(STATE_KEY, null) || {}); hist.clear(); purge(); return S.enabled; }
   function histOf(id) { if (!hist.has(id)) hist.set(id, store.load(HIST_PREFIX + id, []) || []); return hist.get(id); }
-  function saveHist(id) { if (!store.save(HIST_PREFIX + id, histOf(id))) throw new StorageFull('память заполнена'); }
+  const itemSize = x => 120 + (x.x ? x.x.length : 0) + (x.f && x.f.t ? x.f.t.length : 0);
+  const histSize = id => histOf(id).reduce((a, x) => a + itemSize(x), 0);
+  // Места в памяти нет. Раньше приём вставал целиком: письма не сохранялись, не подтверждались и приходили снова, и так мог сделать
+  // один назойливый собеседник. Теперь уходит четверть самых старых сообщений самого большого чата, и человек об этом узнаёт.
+  function makeRoom() {
+    const ids = [...new Set([...Object.keys(S.ch).map(chatId), ...Object.keys(S.groups), ...Object.keys(S.feeds || {})])].filter(id => histOf(id).length > HIST_MIN);
+    if (!ids.length) return false;
+    const id = ids.reduce((a, b) => (histSize(b) > histSize(a) ? b : a)), h = histOf(id), old = h.splice(0, Math.min(h.length - HIST_MIN, Math.ceil(h.length / 4)));
+    for (const x of old) dropFile(x);
+    store.save(HIST_PREFIX + id, h); emit('trimmed', id);
+    return true;
+  }
+  function saveOrTrim(save) { for (let i = 0; i < 24; i++) { if (save()) return; if (!makeRoom()) break; } throw new StorageFull('память заполнена'); }
+  function saveHist(id) { saveOrTrim(() => store.save(HIST_PREFIX + id, histOf(id))); }
   function addHist(id, item) {
     const h = histOf(id);
     if (h.some(x => x.id === item.id && !!x.me === !!item.me)) return false;
     h.push(item);
-    if (h.length > HIST_MAX) h.splice(0, h.length - HIST_MAX);
+    let cut = Math.max(0, h.length - HIST_MAX), size = 0;
+    for (let i = h.length - 1; i >= cut; i--) { size += itemSize(h[i]); if (size > HIST_CHARS && h.length - i > HIST_MIN) { cut = i + 1; break; } }
+    if (cut) for (const x of h.splice(0, cut)) dropFile(x);
     saveHist(id);
     return true;
   }
@@ -492,6 +527,7 @@ export function createChat(deps) {
     c.txb = isTok(m.wb) && isKey(m.kb) ? { w: m.wb, k: m.kb } : null;   // старая руна грузовую не присылает: попросим, когда понадобится
     c.out = m.reset ? [] : c.out.filter(x => x.w !== c.inbox);   // наш неотправленный hello больше не нужен; при сбросе старые пакеты мертвы
     c.st = 'ready'; c.bad = 0; c.txGone = 0; c.stale = false;
+    if (m.tg) c.hs = (c.hs || []).concat(m.tg).slice(-64);     // принят из заявки: его рукопожатие канал тоже запомнит
     if (m.reset) for (const u of c.upl || []) if (u.p) u.st = 'hold';   // заголовки файлов уйдут заново
     S.ch[peer] = c;
     pushTo(c, { t: 'ok', w: rx.w, k: rx.k, wb: c.rxb.w, kb: c.rxb.k, i: S.inbox.w });
@@ -516,7 +552,18 @@ export function createChat(deps) {
     net.del([...new Set(old)]).catch(() => {});
     return true;
   }
-  async function resetAll() { prep = null; for (const ch of Object.values(S.ch)) await resetChannel(ch); persist(); emit('change'); }
+  // После переноса или копии рэтчет мог устареть: заводим каналы заново. Пока канал не заведён, из старого состояния ничего не
+  // уходит, а сбой сети ничего не теряет: канал остаётся помеченным, и такт пробует снова.
+  async function resetAll() {
+    prep = null; feeds.onRestore();
+    for (const ch of Object.values(S.ch)) Object.assign(ch, { needReset: 1, st: 'out', out: [], wait: [] });
+    persist();
+    await resetMarked();
+    emit('change');
+  }
+  async function resetMarked() {
+    for (const ch of Object.values(S.ch)) if (ch.needReset) { try { await resetChannel(ch); delete ch.needReset; persist(); } catch { return; } }
+  }
 
   // ---------- входящая очередь ----------
   async function onInbox(wire) {
@@ -538,8 +585,11 @@ export function createChat(deps) {
     let psOk = false; if (ps && typeof m.pq === 'string') { try { psOk = hex(psMac(ps.k, pb, id.bundle, hs)) === hex(unb64(m.pq)); } catch {} }
     if (ps && m.pq !== undefined && !psOk) return;                 // MAC на общем секрете не сошёлся: подделка
     const doubt = !!ps && ps.st === 'mutual' && !psOk;            // знакомый пришёл без общего секрета: решает человек
+    // Общий журнал виденных вытесняется: 500 чужих рукопожатий — и сервер мог бы повторить старый «сброс канала», сломав живой
+    // чат. Поэтому рукопожатия знакомого помнит ещё и сам канал: этот список посторонний вытеснить не может.
+    if (S.ch[m.b] && (S.ch[m.b].hs || []).includes(tagSeen)) return;
     // отмечаем увиденным только в конце: если сеть упала посреди adopt, сообщение придёт снова и не потеряется
-    const mark = () => { S.seen.push(tagSeen); if (S.seen.length > 500) S.seen.shift(); };
+    const mark = () => { S.seen.push(tagSeen); if (S.seen.length > 500) S.seen.shift(); const c = S.ch[m.b]; if (c) c.hs = (c.hs || []).concat(tagSeen).slice(-64); };
     const ch = S.ch[m.b], j = pack(sess);
     // пришёл по нашему одноразовому коду: собеседник доказал, что знает секрет из приглашения, принимаем сразу
     const inv = typeof m.inv === 'string' && Object.prototype.hasOwnProperty.call(S.myInv, m.inv) && S.myInv[m.inv].exp > now();
@@ -556,7 +606,7 @@ export function createChat(deps) {
     if (ch && ch.st === 'ready' && m.reset !== true) return mark();   // рабочий канал простым первым сообщением не сбросить
     if (ch && ch.st === 'out' && cmp(me(), m.b) < 0) return mark();   // встречные запросы: выигрывает меньший бандл, это мы
     if (doubt) {
-      S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now(), warn: 1 };
+      S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now(), tg: tagSeen, warn: 1 };
       mark(); persist(); emit('request', m.b); emit('change');
       return;
     }
@@ -566,12 +616,12 @@ export function createChat(deps) {
     if (m.g) {                                               // ждём, пока состав группы подтвердит этого участника
       const parked = queued.filter(q => q.parked);
       if (parked.length >= MAX_PARKED) delete S.req[parked[0].b];
-      S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now(), g: m.g, parked: true };
+      S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now(), tg: tagSeen, g: m.g, parked: true };
       return mark();
     }
     const open = queued.filter(q => !q.parked);
     if (open.length >= 20) delete S.req[open[0].b];
-    S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now() };
+    S.req[m.b] = { b: m.b, s: j, w: m.w, k: m.k, wb: m.wb, kb: m.kb, i: m.i || null, ts: now(), tg: tagSeen };
     mark();
     emit('request', m.b);
   }
@@ -646,6 +696,7 @@ export function createChat(deps) {
   // от заблокированного принимаем только служебное: рэтчет и очереди остаются целыми, а сообщения, файлы и реакции
   // молча выбрасываются. Отчётов «доставлено» он не получит: их шлют только в ответ на принятое
   const BLOCKED_DROP = new Set(['m', 's', 'mf', 'pf', 'rx', 'd', 'fi']);
+  const dropQueues = ch => { net.del([ch.rx.r, ...(ch.rxb ? [ch.rxb.r] : []), ...(ch.rxOld || []).map(o => o.r)]).catch(() => {}); };
   async function dispatch(ch, m) {
     const peer = ch.peer;
     if (BLOCKED_DROP.has(m.t) && S.blocked.includes(peer)) return;
@@ -723,8 +774,8 @@ export function createChat(deps) {
         for (const id of [chatId(peer), ...Object.keys(S.groups)]) markDelivered(id, peer, ids, v);
         return;
       }
-      case 'bye':
-        delete S.ch[peer]; if (S.ps) delete S.ps[peer]; emit('change');
+      case 'bye':                                            // чата больше нет: очереди, которые читали только ради него, серверу незачем хранить 30 дней
+        dropQueues(ch); delete S.ch[peer]; if (S.ps) delete S.ps[peer]; emit('change');
         return;
       case 'ps': {                                           // общий секрет пары: приходит только внутри рэтчета
         let ok = false; try { ok = typeof m.k === 'string' && unb64(m.k).length === 32; } catch {}
@@ -782,6 +833,16 @@ export function createChat(deps) {
   // письмо; внутри — имя, «о себе», первое сообщение и обычный код пишущего с одноразовым секретом. «Принять» открывает чат
   // тем же путём, что одноразовый код: секрет из заявки доказывает пишущему, что это ответ на его заявку.
   const TAG_RE = /^[a-z][a-z0-9_]{2,23}$/, KNOCK_INFO = te.encode('runa-knock-v1'), KEM_EK = 1184, KNOCK_TTL = 30 * 864e5, KNOCK_MAX = 50;
+  // Доказательство, что заявку пишет владелец ключа, который в ней назван: MAC на общем секрете его постоянного ключа X25519 и
+  // двери. Без него любой, кто знает чужой открытый ключ, мог постучаться чужим именем: чат он бы не прочёл, но первое сообщение
+  // легло бы в историю под чужим отпечатком. Подписи нет нарочно: MAC мог составить и владелец двери, третьим лицам он ничего не докажет.
+  const KNOCK_AUTH = te.encode('runa-knock-auth-v1');
+  const knockMac = (ss, doorP, m) => hmac(sha256, hkdf(sha256, ss, undefined, KNOCK_AUTH, 32),
+    cat(sha256(doorP), sha256(unb64(m.b)), sha256(te.encode(m.i)), sha256(te.encode(m.inv)), sha256(te.encode(m.x)), sha256(te.encode(m.nm || ''))));
+  // Отпечаток двери едет в ссылке и qr с тегом: по нему видно, если сервер подсунул вместо неё свою
+  const PIN_AZ = '0123456789abcdefghjkmnpqrstvwxyz', PIN_LEN = 16;
+  const pinOf = (label, bytes) => { const d = sha256(cat(te.encode(label), bytes)); let v = 0, n = 0, out = ''; for (const x of d) { v = ((v << 8) | x) & 0xffff; n += 8; while (n >= 5 && out.length < PIN_LEN) { n -= 5; out += PIN_AZ[(v >> n) & 31]; } } return out; };
+  const doorPin = d => pinOf('runa-door-pin-v1', unb64(doorPub(d)));
   const normTag = t => String(t || '').trim().toLowerCase().replace(/^@/, '');
   const tagErr = t => TAG_RE.test(t) ? null : 'тег: от 3 до 24 знаков — латинские буквы, цифры и «_», начинается с буквы';
   function sealKnock(pub, blob) {
@@ -819,7 +880,7 @@ export function createChat(deps) {
     const cur = S.tag, same = !!cur && cur.t === t, door = same ? cur.door : await newDoor(), o = same ? cur.o : b64u(randomBytes(32));
     await tagCall('put', { t, o, w: door.w, x: doorPub(door), days: days || 30 });
     if (cur && !same) {                                     // старый тег гаснет не сразу: по времени не связать старый и новый
-      S.tagOld = (S.tagOld || []).concat({ t: cur.t, o: cur.o, door: cur.door, at: now() + (1 + Math.random() * 11) * 3600e3 }).slice(-4);
+      S.tagOld = (S.tagOld || []).concat({ t: cur.t, o: cur.o, door: cur.door, at: now() + (1 + rnd() * 11) * 3600e3 }).slice(-4);
     }
     S.tag = { t, o, door, days, exp: now() + (days || 30) * 864e5, renew: 0 };
     persist(); emit('change');
@@ -846,16 +907,22 @@ export function createChat(deps) {
     const m = openKnock(door, wire);
     if (!m || m.t !== 'knock' || !isBundle(m.b) || !isTok(m.i) || typeof m.inv !== 'string' || !m.inv || m.inv.length > 32 || !textOk(m.x) || m.x.length > 300) return;
     if (m.b === me() || S.blocked.includes(m.b) || (S.ch[m.b] && S.ch[m.b].st === 'ready')) return;
+    let proven = false;
+    if (m.a !== undefined) {
+      try { proven = hex(knockMac(x25519.getSharedSecret(unb64(door.xk), unb64(m.b).slice(0, X_PUB)), unb64(doorPub(door)), m)) === hex(unb64(m.a)); } catch {}
+      if (!proven) return;                                   // доказательство есть, но не сошлось: подделка
+    } else if (contacts.find(m.b) || S.ch[m.b]) return;      // руна до выпуска 72 доказательства не шлёт; от имени знакомого без него не верим
     S.knocks = S.knocks || {};
     const k = { b: m.b, i: m.i, inv: m.inv, x: m.x, nm: cleanName(m.nm), ab: typeof m.ab === 'string' ? m.ab.replace(/\s+/g, ' ').trim().slice(0, 140) : '',
-      av: Number.isInteger(m.av) && m.av >= 1 && m.av <= 255 ? m.av : 0, ts: now(), tag: door === (S.tag && S.tag.door) ? S.tag.t : '' };
+      av: Number.isInteger(m.av) && m.av >= 1 && m.av <= 255 ? m.av : 0, ts: now(), tag: door === (S.tag && S.tag.door) ? S.tag.t : '', ok: proven ? 1 : 0 };
     S.knocks[m.b] = k;
     const all = Object.values(S.knocks).sort((a, b) => a.ts - b.ts);
     while (all.length > KNOCK_MAX) delete S.knocks[all.shift().b];
     emit('knock', m.b);
   }
   // Постучаться по тегу. Ни «доставлено», ни «прочитано»: по тегу нельзя проверить, жив ли человек и сидит ли он в руне.
-  async function knock(tag, text) {
+  // pin — отпечаток двери из ссылки или qr: не сошёлся — тег на сервере подменили, заявку не шлём
+  async function knock(tag, text, pin) {
     const t = normTag(tag), bad = tagErr(t); if (bad) throw new Error(bad);
     if (!textOk(text) || text.length > 300) throw new Error('первое сообщение — до 300 знаков');
     if (S.tag && S.tag.t === t) throw new Error('это твой собственный тег');
@@ -863,8 +930,13 @@ export function createChat(deps) {
     const d = await tagCall('get', { t });
     let pub = null; try { pub = d.w && isTok(d.w) && typeof d.x === 'string' ? unb64(d.x) : null; } catch {}
     if (!pub || pub.length !== X_PUB + KEM_EK) throw new Error('такого тега нет или его срок вышел');
+    if (pin && pinOf('runa-door-pin-v1', pub) !== pin) throw new Error('ключ этого тега на сервере не тот, что в ссылке: ссылка старая или тег подменили. попроси у человека новую ссылку другим путём');
     const s = b64u(randomBytes(16)), body = { t: 'knock', b: me(), i: S.inbox.w, inv: s, x: text };
     if (S.name) body.nm = S.name; if (S.about) body.ab = S.about; if (S.ava && S.ava.n) body.av = S.ava.n;
+    body.a = b64(knockMac(x25519.getSharedSecret(identity().xPriv, pub.slice(0, X_PUB)), pub, body));
+    const KROOM = BUCKETS[0] - X_PUB - KEM_CT - NONCE - TAG - 4;
+    if (te.encode(JSON.stringify(body)).length > KROOM) delete body.ab;   // «о себе» он увидит и потом, в профиле
+    if (te.encode(JSON.stringify(body)).length > KROOM) throw new Error('сообщение не помещается в заявку: напиши короче');
     const wire = sealKnock(pub, te.encode(JSON.stringify(body)));
     S.myInv[s] = { exp: now() + KNOCK_TTL, tag: t, x: text, ts: now() };
     S.post = (S.post || []).concat({ w: d.w, wire: b64(wire) });
@@ -875,7 +947,7 @@ export function createChat(deps) {
     contacts.add(cleanName(name) || k.nm || 'контакт ' + chatId(b).slice(0, 4), b, k.i);
     if (!S.ch[b]) await openChannel(b, k.i, null, { inv: k.inv });
     const id = chatId(b), ch = S.ch[b];
-    addHist(id, { id: rid(), ts: k.ts, x: k.x, rs: 1 });
+    if (k.ok) addHist(id, { id: rid(), ts: k.ts, x: k.x, rs: 1 });   // неподтверждённый текст не кладём в чат под чужим отпечатком
     if (ch) sendProfile(ch, true);
     delete S.knocks[b];
     persist(); emit('contacts'); emit('change');
@@ -1304,7 +1376,7 @@ export function createChat(deps) {
     // Часть шума идёт в настоящие очереди живых собеседников (и в грузовые тоже): получатель просто отбросит её.
     // Только тем, кто отвечал за сутки: иначе забили бы очередь того, кто офлайн. С кем идёт живой разговор — тем не нужно.
     const live = Object.values(S.ch).filter(c => c.st === 'ready' && c.tx && c.lastRx && now() - c.lastRx < 864e5 && !isHot(c));
-    if (live.length && Math.random() < NOISE_TO_PEER) { const c = live[Math.floor(Math.random() * live.length)]; return { noise: 'peer', w: c.txb && Math.random() < 0.5 ? c.txb.w : c.tx.w, wire: randomBytes(BUCKETS[0]) }; }
+    if (live.length && rnd() < NOISE_TO_PEER) { const c = live[Math.floor(rnd() * live.length)]; return { noise: 'peer', w: c.txb && rnd() < 0.5 ? c.txb.w : c.tx.w, wire: randomBytes(BUCKETS[0]) }; }
     return { noise: 'own', w: S.noise.w, wire: randomBytes(BUCKETS[0]) };
   }
   // ---------- живой разговор (см. COVER_PKT) ----------
@@ -1327,7 +1399,7 @@ export function createChat(deps) {
   async function planHot(ch, r, picks) {
     const dst = [];
     for (let i = 0; i < r; i++) dst.push(ch.txb && i < Math.floor(r / 2) ? ch.txb : ch.tx);
-    if (ch.txb && r % 2 && Math.random() < 0.5) dst[r - 1] = ch.txb;
+    if (ch.txb && r % 2 && rnd() < 0.5) dst[r - 1] = ch.txb;
     shuffle(dst);
     const items = [];
     for (const want of [true, false]) for (const it of ch.out) {
@@ -1377,20 +1449,20 @@ export function createChat(deps) {
     }
     for (const it of S.post || []) { if (picks.length >= P) break; picks.push({ post: it, w: it.w, wire: unb64(it.wire) }); }   // «пока» удалённым чатам
     await planChunks(general, picks, P);
-    if (mixOn && S.inbox && Math.random() < coverP) {
+    if (mixOn && S.inbox && rnd() < coverP) {
       const dummy = () => ({ noise: 'dummy', w: b64u(randomBytes(32)), wire: randomBytes(BUCKETS[0]) });
       const mine = [S.inbox.w, ...list.flatMap(c => [c.rx && c.rx.w, c.rxb && c.rxb.w])].filter(Boolean);
       while (picks.length < P) picks.push(dummy());
-      for (let i = P; i < K; i++) picks.push(Math.random() < 0.5 ? { noise: 'self', w: mine[Math.floor(Math.random() * mine.length)], wire: randomBytes(BUCKETS[0]) } : dummy());
+      for (let i = P; i < K; i++) picks.push(rnd() < 0.5 ? { noise: 'self', w: mine[Math.floor(rnd() * mine.length)], wire: randomBytes(BUCKETS[0]) } : dummy());
       shuffle(picks);
     }
     for (const ch of mixOn ? [] : general) {
       if (picks.length >= K) break;
-      if (!warmDue(ch) || Math.random() >= coverP) continue;
-      ch.pingAt = now() + PING_MS * (0.7 + Math.random() * 0.6);
-      picks.push(coverPick(ch, ch.txb && Math.random() < 0.5 ? ch.txb : ch.tx));
+      if (!warmDue(ch) || rnd() >= coverP) continue;
+      ch.pingAt = now() + PING_MS * (0.7 + rnd() * 0.6);
+      picks.push(coverPick(ch, ch.txb && rnd() < 0.5 ? ch.txb : ch.tx));
     }
-    if (!mixOn && S.noise && Math.random() < coverP) while (picks.length < K) picks.push(noisePick());
+    if (!mixOn && S.noise && rnd() < coverP) while (picks.length < K) picks.push(noisePick());
     if (!picks.length) return 0;
     const res = await sendPicks(picks), dirty = new Set(), reset = new Set();
     let sent = 0, noiseBad = false;
@@ -1449,7 +1521,7 @@ export function createChat(deps) {
       if (careful(ch)) { ch.ack = []; ch.seenQ = []; ch.rcptDue = 0; continue; }
       const pend = (S.receipts !== false && (ch.ack || []).length) || (S.readRcpt !== false && (ch.seenQ || []).length);
       if (!pend) { ch.rcptDue = 0; continue; }
-      if (receiptP !== null) { if (!(Math.random() < receiptP)) continue; }
+      if (receiptP !== null) { if (!(rnd() < receiptP)) continue; }
       else if (!isHot(ch)) { if (!ch.rcptDue) ch.rcptDue = now() + rcptWait(); if (now() < ch.rcptDue) continue; }
       // в живом разговоре отчёт прячется в потоке: уходит сразу, галочки как в Telegram
       const r = receiptOf(ch); if (r) encode(ch, r);
@@ -1505,10 +1577,10 @@ export function createChat(deps) {
     if (laneUse.length !== net.lanes) laneUse = new Array(net.lanes).fill(0);
     if (laneMap.size >= 4 * net.lanes) { laneMap.clear(); laneUse.fill(0); }
     const min = Math.min(...laneUse), free = []; laneUse.forEach((u, i) => { if (u === min) free.push(i); });
-    l = free[Math.floor(Math.random() * free.length)]; laneUse[l]++; laneMap.set(key, l); return l;
+    l = free[Math.floor(rnd() * free.length)]; laneUse[l]++; laneMap.set(key, l); return l;
   }
   const laneNet = key => lanesOn ? net.at(laneOf(key)) : net;
-  const jitter = ms => new Promise(res => setTimeout(res, Math.random() * ms));
+  const jitter = ms => new Promise(res => setTimeout(res, rnd() * ms));
   const keyOfT = t => t.ch ? 'ch:' + t.ch.peer : t.inbox ? 'inbox' : t.door ? 'door:' + t.r : t.box ? 'box:' + t.r : t.noise ? 'noise' : 'q:' + t.r;
   function keyOfW(p) {
     if (p.ch) return 'ch:' + p.ch.peer;
@@ -1517,19 +1589,20 @@ export function createChat(deps) {
     return p.noise === 'own' || (S.noise && p.w === S.noise.w) ? 'noise' : 'w:' + p.w;
   }
   function hotKey(k) {
-    if (!k.startsWith('ch:')) return k !== 'noise' || Math.random() < 0.5;
+    if (!k.startsWith('ch:')) return k !== 'noise' || rnd() < 0.5;
     const c = S.ch[k.slice(3)];
     return !!c && (!c.lastRx || (c.out && c.out.length > 0) || now() - (c.lastRx || 0) < 6e5);
   }
   let busy = false;
   let halted = false, purgeTick = 0;                                         // «стереть всё»: ни одного запроса больше, даже из такта в полёте
   function halt() { halted = true; }
-  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   async function tick() {
     if (busy || !S.enabled || halted) return false;
     busy = true;
     try {
       if (lanesOn && net.warm) net.warm(60000);
+      await resetMarked();
       try { await rotate(); } catch {}                        // сервер не дал новую очередь: приём не останавливаем, попробуем позже
       try { await ensureBulk(); } catch {}
       try { await tagTick(); } catch {}
@@ -1556,7 +1629,7 @@ export function createChat(deps) {
         if (lanesOn) {
           const byKey = new Map();
           for (const t of tokens) { const k = keyOfT(t); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(t); }
-          const groups = [...byKey].filter(([k]) => !inFlight.has(k) && (hotKey(k) || Math.random() < LANE_IDLE_P));
+          const groups = [...byKey].filter(([k]) => !inFlight.has(k) && (hotKey(k) || rnd() < LANE_IDLE_P));
           const taken = new Set();
           const runs = groups.map(([k, part]) => {
             const mine = new Set(part.map(t => t.r)), a = acks.filter(x => mine.has(x[0])).slice(0, 64);
@@ -1899,7 +1972,7 @@ export function createChat(deps) {
   function setReadReceipts(on) { S.readRcpt = !!on; if (!on) for (const ch of Object.values(S.ch)) ch.seenQ = []; persist(); }
 
   // ---------- каналы и группы на лентах (js/feeds.js) ----------
-  const feeds = createFeeds({ state: () => S, prims, b64, unb64, b64u, unb64u, cat, hex, te, td, now, emit, persist, net, laneNet: lanesOn ? laneNet : null, jitter: () => jitter(LANE_JITTER), block, unblock, cleanName, textOk, stickerOk,
+  const feeds = createFeeds({ state: () => S, prims, b64, unb64, b64u, unb64u, cat, hex, te, td, now, emit, persist, net, laneNet: lanesOn ? laneNet : null, jitter: () => jitter(LANE_JITTER), block, unblock, cleanName, textOk, stickerOk, pinOf,
     histOf, addHist, saveHist, rid, enable, NetError, setRx, reactOk, dropHist: id => { for (const x of histOf(id)) dropFile(x); hist.delete(id); store.remove(HIST_PREFIX + id); uiForget(id); } });
   function inviteToFeed(id, peers) {
     const f = S.feeds && S.feeds[id]; if (!f) throw new Error('нет такой группы');
@@ -1923,7 +1996,7 @@ export function createChat(deps) {
     feeds, grantAdmin, inviteToFeed, acceptFeedInvite, declineFeedInvite, feedPerms: PERM_LABEL, feedPermList: FEED_PERMS,
     ownsPublic, load, enable, tick, halt, myCode, slots, sendFile, sendGroupFile, getFile, incoming, createInvite, prepareInvite, redeemInvite, setName, setAvatar, deleteMessage, setHidePrev, rotateInbox, resetAll, startChat, sendText, sendSticker, deleteChat, acceptRequest, declineRequest, list, history: histOf, chatId, markRead, wipeRemote, wipeEverywhere, setDays, setReceipts, setReadReceipts,
     createGroup, inviteToGroup, acceptInvite, declineInvite, sendGroup, renameGroup, leaveGroup, flushAll,
-    setTag, dropTag, knock, acceptKnock, declineKnock, sentKnocks, cancelKnock, setAbout, normTag, tagErr,
+    setTag, dropTag, tagPin: () => (S.tag ? doorPin(S.tag.door) : ''), knock, acceptKnock, declineKnock, sentKnocks, cancelKnock, setAbout, normTag, tagErr,
     react, eraseChat, setBlocked, setPin, setArch, setMute, muted, saveFolder, dropFolder, ui, PIN_MAX, FOLD_PIN_MAX, FOLD_MAX,
     flushUi: () => { ui(); persist(); emit('change'); },
     live: peer => isHot(S.ch[peer]),                          // идёт ли с этим человеком живой разговор (поток в обе стороны)

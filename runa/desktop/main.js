@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Tor, LANES, parseBridges } = require('./tor');
 const guard = require('./guard');
+const { cleanHeaders, plainAgent } = require('./headers');
 const verify = require('./verify');
 const update = require('./update');
 const bridges = require('./bridges');
@@ -28,6 +29,17 @@ const TORDIR = path.join(RES, app.isPackaged ? 'tor' : 'app-tor');
 protocol.registerSchemesAsPrivileged([{ scheme: 'runa', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 app.commandLine.appendSwitch('webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy');
+// Мимо Tor не уходит ничего, даже то, что Chromium делает сам. Пока Tor не готов, прокси — в никуда; имён компьютер не спрашивает (их
+// разбирает Tor). До версии 0.2.3 проверка орфографии при запуске шла за словарём к Google напрямую, со своего ip.
+const NOWHERE = 'socks5://127.0.0.1:9';
+app.commandLine.appendSwitch('proxy-server', NOWHERE);
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND , EXCLUDE 127.0.0.1');
+app.commandLine.appendSwitch('disable-component-update');
+app.userAgentFallback = plainAgent(app.userAgentFallback);
+app.on('session-created', s => {
+  s.setSpellCheckerEnabled(false); s.setSpellCheckerLanguages([]); s.setSpellCheckerDictionaryDownloadURL(ORIGIN + '/none/');
+  s.setProxy({ proxyRules: NOWHERE, proxyBypassRules: '<-loopback>' }).catch(() => {});
+});
 Menu.setApplicationMenu(null);
 
 let onion = null, laneSes = [], tray = null, quitting = false, toldTray = false, exeReady = null, statusWin = null, mainWin = null, tor = null, keys = null, web = null, prefs = { bridges: 'auto', custom: '', shield: true };
@@ -55,7 +67,10 @@ function staticResponse(dir, rel) {
   headers.set('Content-Type', TYPES[name.split('.').pop().toLowerCase()] || 'application/octet-stream');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Cache-Control', 'no-store');
-  return new Response(fs.readFileSync(own), { status: 200, headers });
+  const body = fs.readFileSync(own);
+  // файл могли поправить уже после запуска: странице уходит только то, что сошлось с подписанным списком
+  if (!desk && Object.prototype.hasOwnProperty.call(web.rel.files, name) && verify.sha256(body) !== web.rel.files[name]) return new Response('файл не сходится с подписью', { status: 500 });
+  return new Response(body, { status: 200, headers });
 }
 
 // Почта — только по адресу .onion из подписанного выпуска (turn-config.json): без выходных узлов Tor и без входа.
@@ -73,17 +88,17 @@ function laneSession(i) {
 
 async function relay(req, url, lane) {
   if (!tor || !tor.port) return new Response('tor ещё не готов', { status: 503 });
-  const headers = new Headers(req.headers);
-  if (headers.has('origin')) headers.set('origin', SITE);
-  headers.delete('referer');
-  headers.delete('x-runa-lane');
-  const init = { method: req.method, headers, bypassCustomProtocolHandlers: true, redirect: 'manual' };
+  const init = { method: req.method, headers: cleanHeaders(req.headers, SITE), bypassCustomProtocolHandlers: true, redirect: 'manual' };
   if (!['GET', 'HEAD'].includes(req.method)) { init.body = await req.arrayBuffer(); }
   const r = lane === undefined ? await net.fetch(url, init) : await (await laneSession(lane)).fetch(url, init);
   const out = new Headers(r.headers);
   if (out.has('access-control-allow-origin')) out.set('access-control-allow-origin', ORIGIN);
   for (const h of ['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding']) out.delete(h);
   out.set('x-runa-via', lane === undefined ? 'site' : 'onion-lane-' + lane);
+  // Ответ сервера — только данные. Окно, открытое прямо по адресу runa://app/r/…, показало бы его страницу на адресе руны, рядом с
+  // ключами: поэтому такой документ заперт (без скриптов и с чужим происхождением), а тип «страница» или «скрипт» не проходит.
+  out.set('content-security-policy', "default-src 'none'; sandbox"); out.set('x-content-type-options', 'nosniff');
+  if (!/^(application\/(json|octet-stream)|text\/plain)\b/i.test(out.get('content-type') || '')) out.set('content-type', 'application/octet-stream');
   return new Response(r.status === 204 || req.method === 'HEAD' ? null : await r.arrayBuffer(), { status: r.status, headers: out });
 }
 
@@ -182,13 +197,27 @@ function makeMain() {
 
 async function connect() {
   say({ step: 'tor', text: 'запускаю tor…' });
-  if (!tor) tor = new Tor(TORDIR, path.join(app.getPath('userData'), 'tor'), s => say(Object.assign({ step: 'tor' }, s)));
+  if (!tor) {
+    tor = new Tor(TORDIR, path.join(app.getPath('userData'), 'tor'), s => say(Object.assign({ step: 'tor' }, s)));
+    tor.onLost = reconnect;
+  }
   const { port, mode } = await tor.start(prefs.bridges, parseBridges(prefs.custom), prefs.fresh && prefs.fresh.list, prefs.last);
   if (prefs.bridges === 'auto' && prefs.last !== mode) { prefs.last = mode; savePrefs(); }
   await session.defaultSession.setProxy({ proxyRules: 'socks5://127.0.0.1:' + port, proxyBypassRules: '<-loopback>' });
   laneSes = [];                                                 // порты дорожек новые — сессии заведутся заново
   say({ step: 'tor', pct: 100, mode, text: 'tor подключён' + (mode !== 'direct' ? ' через мосты (' + mode + ')' : '') });
   return mode;
+}
+
+// Tor упал во время работы: без этого руна оставалась без связи до полного перезапуска
+let reconnecting = false;
+async function reconnect() {
+  if (reconnecting || quitting) return;
+  reconnecting = true;
+  for (let wait = 2000; !quitting && tor && !tor.port; wait = Math.min(wait * 2, 60000)) {
+    try { await connect(); } catch { await new Promise(ok => setTimeout(ok, wait)); }
+  }
+  reconnecting = false;
 }
 
 async function exeCheck() {
@@ -210,7 +239,9 @@ async function askUpdate() {
 
 async function installUpdate() {
   if (!exeReady) return;
-  try { fs.accessSync(exeReady.file); } catch { exeReady = null; return; }
+  // между «скачано» и «обновить» могли пройти дни, а папка доступна любой программе с правами пользователя: сверяем ещё раз
+  try { if (verify.sha256(fs.readFileSync(exeReady.file)) !== exeReady.sha256) throw new Error('подменён'); }
+  catch { exeReady = null; if (tray) tray.setContextMenu(trayMenu()); return; }
   quitting = true;
   for (const w of BrowserWindow.getAllWindows()) w.hide();
   if (tor) { tor.stop(); tor = null; }

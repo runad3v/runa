@@ -15,15 +15,10 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 cd "$TMP"
 
-echo "==> качаю библиотеки (версии зафиксированы)"
-npm init -y >/dev/null 2>&1
-npm install --silent --no-audit --no-fund \
-  @noble/curves@1.6.0 \
-  @noble/post-quantum@0.2.0 \
-  @noble/ciphers@1.0.0 \
-  @noble/hashes@1.5.0 \
-  qrcode@1.5.4 \
-  jsqr@1.4.0
+echo "==> качаю библиотеки (версии и хэши всех пакетов, включая вложенные, — в build-lock/package-lock.json)"
+# npm ci ставит ровно то, что в списке, и сверяет sha512 каждого пакета. Скрипты установки выключены: чужой код при сборке не запускается
+cp "$OUT/build-lock/package.json" "$OUT/build-lock/package-lock.json" "$TMP/"
+npm ci --ignore-scripts --silent --no-audit --no-fund
 
 cat > entry.js <<'EOF'
 export { x25519, ed25519 } from '@noble/curves/ed25519';
@@ -59,9 +54,9 @@ self.RunaPQ = Object.freeze({ verify: ml_dsa65.verify });
 EOF2
 
 echo "==> собираю один файл runa-crypto.js"
-npx -y esbuild@0.24.0 entry.js --bundle --format=esm --minify --target=es2020 --outfile="$OUT/runa-crypto.js"
+./node_modules/.bin/esbuild entry.js --bundle --format=esm --minify --target=es2020 --outfile="$OUT/runa-crypto.js"
 echo "==> собираю sw-pq.js: проверка постквантовой подписи выпуска для загрузчика"
-npx -y esbuild@0.24.0 sw-entry.js --bundle --format=iife --minify --target=es2020 --outfile="$OUT/sw-pq.js"
+./node_modules/.bin/esbuild sw-entry.js --bundle --format=iife --minify --target=es2020 --outfile="$OUT/sw-pq.js"
 
 echo "==> контрольная сумма (запиши её, чтобы сверять сборки)"
 if command -v sha256sum >/dev/null 2>&1; then sha256sum "$OUT/runa-crypto.js" "$OUT/sw-pq.js"; else shasum -a 256 "$OUT/runa-crypto.js" "$OUT/sw-pq.js"; fi
@@ -73,10 +68,10 @@ if [ -n "$RUNA_SKIP_FONTS" ]; then
 else
 echo "==> качаю шрифты (необязательно; без них будет системный шрифт)"
 mkdir -p "$OUT/fonts"
-rm -f "$OUT"/fonts/*.woff2
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
 CSS_URL="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap"
 if curl -fsSL -A "$UA" "$CSS_URL" -o gf.css 2>/dev/null; then
+  rm -f "$OUT"/fonts/*.woff2      # прежние убираем, только когда новые точно скачаются: сбой сети не оставит сайт без шрифтов
   : > "$OUT/fonts/fonts.css"
   # Нумерация файлов и подстановка в CSS обязаны идти в ОДНОМ порядке (порядок появления в CSS).
   # Раньше здесь стоял sort -u, а node брал порядок из CSS: файлы шрифтов попадали не на те
@@ -98,8 +93,11 @@ if curl -fsSL -A "$UA" "$CSS_URL" -o gf.css 2>/dev/null; then
   ' "$OUT"
   echo "    шрифты сохранены в fonts/"
 else
-  echo "    не вышло скачать шрифты — не страшно, будет системный шрифт"
-  echo "/* шрифты не скачались — используется системный шрифт */" > "$OUT/fonts/fonts.css"
+  if ls "$OUT"/fonts/*.woff2 >/dev/null 2>&1; then echo "    не вышло скачать шрифты — оставляю прежние"
+  else
+    echo "    не вышло скачать шрифты — не страшно, будет системный шрифт"
+    echo "/* шрифты не скачались — используется системный шрифт */" > "$OUT/fonts/fonts.css"
+  fi
 fi
 fi
 

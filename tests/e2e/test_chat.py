@@ -323,6 +323,11 @@ try:
         b.click('#talkBox .chat-row:has-text("тайная")')
         wait_js(b, "document.getElementById('convSub').textContent.includes('3 из 100')", 240000)
         r.ok('в группе трое, предел указан', '3 из 100' in b.inner_text('#convSub'))
+        r.ok('в группе нет скрепки: файлы там не отправляются', not b.is_visible('#convAttach') and b.is_visible('#convSend'))
+        b.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
+            document.getElementById('convMsg').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }""")
+        wait_js(b, "!!document.querySelector('.toast') || !document.getElementById('sheetModal').hidden", 5000)
+        r.ok('вставленный файл в группе — понятный ответ, а не ошибка', not b.is_visible('#sheetModal') and 'только в личных чатах' in b.inner_text('.toast'))
         say(b, 'всем привет от бори')
         wait_js(a, "document.getElementById('convLog').innerText.includes('всем привет от бори')", 240000)
         open_chat(c, 'тайная')
@@ -380,12 +385,12 @@ try:
         sf = pf.value
         sf.wait_for_load_state()
         sf.wait_for_selector('#offerOut', state='attached', timeout=30000)
-        wait_js(sf, "document.getElementById('offerOut').value.startsWith('UgEB')", 60000)
+        wait_js(sf, "document.getElementById('offerOut').value.startsWith('UgIB')", 60000)
         r.ok('окно сессии само создало приглашение и отправило его в чат', 'ушло в чат руны' in sf.inner_text('#status'))
         g.click('#t-chats')
         g.wait_for_selector('#talkBox .chat-row', timeout=90000)
         wait_js(g, "document.getElementById('talkBox').innerText.includes('живая сессия')", 120000)
-        r.ok('в списке чатов — «живая сессия», а не код', 'UgEB' not in g.inner_text('#talkBox'))
+        r.ok('в списке чатов — «живая сессия», а не код', 'UgIB' not in g.inner_text('#talkBox'))
         g.click('#talkBox .chat-row')
         g.wait_for_selector('#convLog .sess-card button:has-text("присоединиться")', timeout=120000)
         with cg_.expect_page() as pg:

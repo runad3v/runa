@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#17212b">
 <meta name="description" content="runa — эфемерная p2p-сессия: прямой туннель, пост-квант + double ratchet, маскировка трафика, 10 минут и без следов.">
 <title>runa · сессия</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-DFdzW1BCAR2kM44Tulz2ZyMQw6wADyQgTMWIoOxoOKs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-VOmnX9WiRWQWBEk6Z2CstPGAg9Q2PNKqxB0ePh5tWIE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -17,13 +17,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="runa">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="./theme.css?v=71">
-<script src="./theme.js?v=71"></script>
-<script src="./js/fx.js?v=71"></script>
-<script src="./js/rig.js?v=71"></script>
-<script src="./js/dots.js?v=71"></script>
-<script src="./js/mask.js?v=71"></script>
-<script src="./js/loader.js?v=71"></script>
+<link rel="stylesheet" href="./theme.css?v=74">
+<script src="./theme.js?v=74"></script>
+<script src="./js/fx.js?v=74"></script>
+<script src="./js/rig.js?v=74"></script>
+<script src="./js/dots.js?v=74"></script>
+<script src="./js/mask.js?v=74"></script>
+<script src="./js/loader.js?v=74"></script>
 <link rel="stylesheet" href="./fonts/fonts.css?v=2">  <!-- локальные шрифты; если их нет, останется системный -->
 <style>
   *{box-sizing:border-box}
@@ -147,7 +147,7 @@
   }
   noscript{display:block;padding:24px;color:var(--bad)}
 </style>
-<link rel="stylesheet" href="./skin.css?v=71">
+<link rel="stylesheet" href="./skin.css?v=74">
 </head>
 <body class="sess">
 
@@ -327,7 +327,7 @@ const toB64u = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/
 // формат: base64url( 'R' | версия | тип(1 приглашение, 2 ответ) | флаги(1 = sdp сжат) | ключи(1216) | sdp | контрольная сумма(4) )
 // Лишние символы при вставке (пробелы, переносы, «\», кавычки, невидимые знаки) выбрасываются; обрезанный или испорченный код ловит контрольная сумма.
 class CodeError extends Error {}
-const CODE_MAGIC = 0x52, CODE_VER = 1;
+const CODE_MAGIC = 0x52, CODE_VER = 2, OLD_PEER = 'код от другой версии руны. обновите страницу на обоих устройствах.';   // 2 — код безопасности с обязательством (выпуск 72)
 const BAD_CODE = 'код скопирован не целиком или повреждён. скопируй его заново — с первого до последнего символа.';
 function fromCode(s) {
   s = String(s == null ? '' : s).replace(/[^A-Za-z0-9+\/_-]/g, '').replace(/-/g, '+').replace(/_/g, '/');
@@ -359,7 +359,7 @@ async function decodeCode(str, expect) {
     if (bytes.length < 4 + BUNDLE_LEN + 4 + 8) throw new CodeError(BAD_CODE);
     const raw = bytes.subarray(0, bytes.length - 4), sum = bytes.subarray(bytes.length - 4), h = sha256(raw);
     if (h[0] !== sum[0] || h[1] !== sum[1] || h[2] !== sum[2] || h[3] !== sum[3]) throw new CodeError(BAD_CODE);
-    if (raw[1] !== CODE_VER) throw new CodeError('код от другой версии руны. обновите страницу на обоих устройствах.');
+    if (raw[1] !== CODE_VER) throw new CodeError(OLD_PEER);
     type = raw[2] === 1 ? 'offer' : raw[2] === 2 ? 'answer' : null;
     bundle = raw.slice(4, 4 + BUNDLE_LEN);
     let body = raw.subarray(4 + BUNDLE_LEN);
@@ -368,11 +368,7 @@ async function decodeCode(str, expect) {
       try { body = await zrun('d', body, 64 * 1024); } catch { throw new CodeError(BAD_CODE); }
     }
     sdp = td.decode(body);
-  } else if (bytes[0] === 0x7b) {                                   // прежний формат: base64(JSON)
-    let d; try { d = JSON.parse(td.decode(bytes)); } catch { throw new CodeError(BAD_CODE); }
-    if (!d || typeof d.sdp !== 'string' || typeof d.b !== 'string') throw new CodeError(BAD_CODE);
-    type = d.t; sdp = d.sdp;
-    try { bundle = fromCode(d.b); } catch { throw new CodeError(BAD_CODE); }
+  } else if (bytes[0] === 0x7b) { throw new CodeError(OLD_PEER);   // самый первый формат: base64(JSON)
   } else throw new CodeError(BAD_CODE);
   if (type !== 'offer' && type !== 'answer') throw new CodeError(BAD_CODE);
   if (expect && type !== expect) throw new CodeError(expect === 'answer'
@@ -458,12 +454,36 @@ function sdpFingerprints(sdp) {
   for (const m of String(sdp || '').matchAll(/^a=fingerprint:\S+\s+([0-9A-Fa-f:]+)/gm)) set.add(m[1].replace(/:/g, '').toLowerCase());
   return [...set].sort().join(',');
 }
-function computeSAS(role, myBundle, peerBundle, myFp, peerFp) {
+// Код короткий (12 цифр, 40 бит), и просто хэша ключей мало: тот, кто передаёт ваши коды обмена, подставил бы свои ключи и за минуты
+// перебрал на видеокарте такие, чтобы код у обоих совпал. Поэтому после соединения стороны ещё обмениваются случайными числами, и
+// первая сначала обязуется (присылает хэш своего числа), а показывает его, только получив чужое. Подобрать нечего: на подмену одна
+// попытка из 10^12. Так же устроен ZRTP.
+const sasCommit = r => sha256(cat(te.encode('runa-sas-commit-v3'), r));
+// кадр проверки того же размера, что и кадры разговора (3250 Б): по размеру не видно ни начала сессии, ни того, кто её начал
+const SAS_FRAME = 3250, sasFrame = (k, v) => { const u = randomBytes(SAS_FRAME); u[0] = k; u.set(v, 1); return u; };
+function computeSAS(role, myBundle, peerBundle, myFp, peerFp, rA, rB) {
   const parts = role === 'A' ? [myBundle, peerBundle, te.encode(myFp), te.encode(peerFp)] : [peerBundle, myBundle, te.encode(peerFp), te.encode(myFp)];
-  const h = sha256(cat(te.encode('runa-sas-v2'), ...parts.map(p => cat(u32(p.length), p))));
+  const h = sha256(cat(te.encode('runa-sas-v3'), ...[...parts, rA, rB].map(p => cat(u32(p.length), p))));
   const dv = new DataView(h.buffer, h.byteOffset, h.length);
   const a = dv.getUint32(0) % 10000, b = dv.getUint32(4) % 10000, c = dv.getUint32(8) % 10000;
   return [a, b, c].map(n => String(n).padStart(4, '0')).join('-');
+}
+// A → B: [0xc1][обязательство 32]; B → A: [0xc2][число 32]; A → B: [0xc3][число 32]; дальше до 3250 Б — случайные байты. Любой другой порядок или размер — отказ.
+class SasGate {
+  constructor(role, send, done, fail) { this.role = role; this.send = send; this.done = done; this.fail = fail; this.r = randomBytes(32); this.commit = null; this.step = role === 'A' ? 'nonce' : 'commit'; }
+  start() { if (this.role === 'A') this.send(sasFrame(0xc1, sasCommit(this.r))); }
+  onFrame(u) {
+    const bad = why => { this.step = 'dead'; this.fail(why); };
+    if (this.step === 'dead' || this.step === 'done') return;
+    const k = u.length === SAS_FRAME ? u[0] : 0, v = u.slice(1, 33);
+    if (this.step === 'commit' && k === 0xc1) { this.commit = v; this.step = 'reveal'; this.send(sasFrame(0xc2, this.r)); return; }
+    if (this.step === 'nonce' && k === 0xc2) { this.step = 'done'; this.send(sasFrame(0xc3, this.r)); this.done(this.r, v); return; }
+    if (this.step === 'reveal' && k === 0xc3) {
+      if (hexu(sasCommit(v)) !== hexu(this.commit)) return bad('commit');
+      this.step = 'done'; this.done(v, this.r); return;
+    }
+    bad('order');
+  }
 }
 
 // ---- маскировка трафика: ячейки постоянного размера ----
@@ -573,6 +593,7 @@ class Link {
 }
 // </core>
 
+import { prepareFile, sniff } from './js/media.js?v=74';
 // ---------- стикеры: пак лежит у обоих, по сети идёт только номер ----------
 let PACK = [];
 try { ({ PACK } = await import('./stickers/pack.js')); } catch { /* нет пака — чат работает и без стикеров */ }
@@ -615,7 +636,7 @@ async function rtcConfig() {                            // только ретр
   return { iceServers: [{ urls: TURNCFG.urls, username: j.username, credential: j.credential }], iceTransportPolicy: 'relay' };
 }
 const SESSION_MS = 10 * 60 * 1000, CONNECT_MS = 30000, GRACE_MS = 10000;
-let pc = null, chan = null, me = null, peerBundle = null, sess = null, link = null;
+let pc = null, chan = null, me = null, peerBundle = null, sess = null, link = null, gate = null, gateTimer = null;
 let timer = null, deadline = 0, connTimer = null, graceTimer = null;
 let duressCode = '', objUrls = [];
 let stage = 'boot', gen = 0, opened = false, ended = false, linking = false, making = false, answered = false, booted = false;
@@ -647,7 +668,7 @@ function waitIce(p, ms = usedRelay ? 9000 : 4000) {
 function closeLink() {                                  // закрыть прежнее соединение, не трогая поля ввода
   clearTimeout(connTimer); clearTimeout(graceTimer);
   const c = chan, p = pc;
-  chan = null; pc = null; opened = false;
+  chan = null; pc = null; opened = false; gate = null; clearTimeout(gateTimer);
   if (c) { c.onopen = c.onmessage = c.onclose = c.onerror = null; try { c.close(); } catch {} }
   if (p) { p.onconnectionstatechange = null; p.ondatachannel = null; try { p.close(); } catch {} }
 }
@@ -682,19 +703,19 @@ function onConnState(st) {
       graceTimer = setTimeout(() => { if (pc && pc.connectionState !== 'connected') endSession('связь потеряна.'); }, GRACE_MS);
     }
   }
-  else if (st === 'failed') { if (inSession()) endSession('связь потеряна.'); else if (!opened) setupFail(usedRelay ? 'соединение через ретранслятор не получилось.' : 'прямое соединение не получилось.'); }
+  else if (st === 'failed') { if (inSession()) endSession('связь потеряна.'); else if (!opened || gate) setupFail(usedRelay ? 'соединение через ретранслятор не получилось.' : 'прямое соединение не получилось.'); }
 }
 function wireChannel() {
   const c = chan; c.binaryType = 'arraybuffer';
   c.onopen = () => { if (chan === c) onOpen(); };
-  c.onmessage = ev => { if (chan === c && link) link.handle(new Uint8Array(ev.data)); };
+  c.onmessage = ev => { if (chan !== c) return; const u = new Uint8Array(ev.data); if (link) link.handle(u); else if (gate) gate.onFrame(u); };
   c.onclose = () => { if (chan === c) onChanClose(); };
   if (c.readyState === 'open') onOpen();                // канал мог открыться до того, как мы навесили обработчик
 }
 function onChanClose() {
   if (ended) return;
   if (inSession()) endSession('собеседник отключился.');
-  else if (!opened) setupFail('канал закрылся до соединения.');
+  else if (!opened || gate) { gate = null; setupFail('канал закрылся до соединения.'); }
 }
 function setSas(code) {                                // крупно, группами по 4: удобно читать вслух
   const box = $('#sasCode'); box.replaceChildren(); let d = 0;
@@ -708,9 +729,17 @@ function setSas(code) {                                // крупно, груп
 function onOpen() {
   if (opened || ended) return; opened = true;
   clearTimeout(connTimer); linking = false;
+  setStatus('связь есть. готовлю код безопасности…');
+  const c = chan, stop = why => { closeLink(); setupFail(why); };
+  gate = new SasGate(me.role, u => { try { c.send(u); } catch {} }, (rA, rB) => { clearTimeout(gateTimer); gate = null; onVerified(rA, rB); },
+    why => stop(why === 'commit' ? 'проверка ключей не сошлась: кто-то вмешался в соединение.' : 'собеседник ответил не по правилам: у него другая версия руны, или кто-то вмешался.'));
+  gateTimer = setTimeout(() => { if (gate) stop('собеседник не ответил на проверку ключей. скорее всего, у него старая версия руны: обновите страницу оба.'); }, 15000);
+  gate.start();
+}
+function onVerified(rA, rB) {
   try {
     const myFp = sdpFingerprints(pc.localDescription && pc.localDescription.sdp), peerFp = sdpFingerprints(pc.remoteDescription && pc.remoteDescription.sdp);
-    setSas(computeSAS(me.role, me.bundle, peerBundle, myFp, peerFp));
+    setSas(computeSAS(me.role, me.bundle, peerBundle, myFp, peerFp, rA, rB));
     sess = me.role === 'A' ? Session.initiator(peerBundle, fpBytes(me.bundle)) : Session.responder(me.xPriv, me.kemDk);
     link = new Link({
       chan, sess, cover: true,
@@ -738,8 +767,10 @@ function safeName(n) { return String(n || '').replace(/[\\/\u0000-\u001f]/g, '_'
 function addFileBubble(who, name, mime, bytes) {
   name = safeName(name);
   const b = document.createElement('div'); b.className = 'bub file ' + who;
-  const blob = new Blob([bytes], { type: mime || 'application/octet-stream' }); const url = URL.createObjectURL(blob); objUrls.push(url);
-  if (mime && mime.indexOf('image/') === 0) {
+  // тип берём по содержимому, а не со слов собеседника: картинкой показываем только настоящую картинку, остальное — только «сохранить»
+  const k = sniff(bytes), pic = ['jpeg', 'png', 'gif', 'webp'].includes(k.t);
+  const blob = new Blob([bytes], { type: pic ? k.mime : 'application/octet-stream' }); const url = URL.createObjectURL(blob); objUrls.push(url);
+  if (pic) {
     const img = document.createElement('img'); img.className = 'imgbub'; img.alt = name || 'фото'; img.src = url;
     const a = document.createElement('a'); a.href = url; a.download = name || 'image'; a.appendChild(img); b.appendChild(a);
   } else {
@@ -789,13 +820,23 @@ function sendMsg() {
 }
 async function sendFile(file) {
   if (!file || !link) return;
-  if (file.size > MAX_FILE) { addSys('файл больше 8 мб — не отправляю'); return; }
+  if (file.size > 4 * MAX_FILE) { addSys('файл слишком большой — не отправляю'); return; }
   if (!link.isOpen()) { addSys('нет связи — файл не отправлен'); return; }
-  let buf;
-  try { buf = new Uint8Array(await file.arrayBuffer()); } catch (e) { addSys('не смог прочитать файл'); return; }
-  if (!link || !link.isOpen()) { addSys('нет связи — файл не отправлен'); return; }
-  link.sendFile(file.name || 'file', file.type || 'application/octet-stream', buf);
-  addFileBubble('me', file.name, file.type, buf);
+  // Место съёмки, модель телефона, автор документа вырезаются здесь же, до шифрования, — как в чатах. До выпуска 72 живая сессия
+  // отправляла файл как есть, вместе с координатами снимка.
+  let f;
+  try { f = await prepareFile(file, false); if (f.level === 'none' && sniff(f.bytes).group === 'image') f = await prepareFile(file, true); }
+  catch (e) { addSys('не вышло очистить файл: ' + ((e && e.message) || 'он не открылся') + '. не отправляю'); return; }
+  const name = f.nm || 'фото.jpg', go = () => {
+    if (!link || !link.isOpen()) { addSys('нет связи — файл не отправлен'); return; }
+    if (f.bytes.length > MAX_FILE) { addSys('файл больше 8 мб — не отправляю'); return; }
+    link.sendFile(name, f.m || 'application/octet-stream', f.bytes);
+    addFileBubble('me', name, f.m, f.bytes); addSys(f.level === 'none' ? 'отправлено как есть' : 'перед отправкой: ' + f.note);
+  };
+  if (f.level !== 'none') return go();
+  const s = document.createElement('div'), b = document.createElement('button'); s.className = 'sys'; s.textContent = f.note + '. ';
+  b.type = 'button'; b.className = 'btn sm'; b.textContent = 'отправить как есть'; b.onclick = () => { s.remove(); go(); };
+  s.append(b); $('#log').append(s); scrollLog();
 }
 function startTimer() {
   deadline = Date.now() + SESSION_MS; clearInterval(timer);
@@ -822,7 +863,7 @@ function resetFields() {                                // поля настро
   $('#stkPanel').hidden = true; $('#stkBtn').setAttribute('aria-expanded', 'false');
 }
 function wipe(delayClose) {
-  clearInterval(timer); timer = null; clearTimeout(connTimer); clearTimeout(graceTimer);
+  clearInterval(timer); timer = null; clearTimeout(connTimer); clearTimeout(graceTimer); clearTimeout(gateTimer);
   if (link) link.stop();
   if (sess) sess.destroy();
   for (const u of objUrls) { try { URL.revokeObjectURL(u); } catch {} } objUrls = [];
@@ -832,7 +873,7 @@ function wipe(delayClose) {
   chan = null; pc = null; opened = false;
   const kill = () => { if (c) { c.onopen = c.onmessage = c.onclose = c.onerror = null; try { c.close(); } catch {} } if (p) { p.onconnectionstatechange = null; p.ondatachannel = null; try { p.close(); } catch {} } };
   if (delayClose) setTimeout(kill, 400); else kill();
-  sess = me = peerBundle = link = null; duressCode = '';
+  sess = me = peerBundle = link = gate = null; duressCode = '';
   linking = making = answered = false;
   resetFields();
 }

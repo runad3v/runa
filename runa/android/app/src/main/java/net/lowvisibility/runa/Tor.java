@@ -32,7 +32,8 @@ final class Tor {
 
     private final Context ctx;
     private final File data, res;
-    private Process proc;
+    volatile Runnable onLost = () -> { };
+    private volatile Process proc;
     volatile int port;
     volatile int[] lanePorts = new int[0];
     volatile String mode = "";
@@ -97,8 +98,16 @@ final class Tor {
         }
     }
 
-    private static int freePort() throws IOException {
-        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { return s.getLocalPort(); }
+    // Занимаем все порты сразу и отпускаем вместе: по одному система иногда выдаёт один и тот же дважды, и Tor не запускается.
+    private static int[] freePorts(int n) throws IOException {
+        ServerSocket[] open = new ServerSocket[n];
+        int[] out = new int[n];
+        try {
+            for (int i = 0; i < n; i++) { open[i] = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")); out[i] = open[i].getLocalPort(); }
+        } finally {
+            for (ServerSocket s : open) if (s != null) try { s.close(); } catch (IOException ignored) { }
+        }
+        return out;
     }
 
     private List<String> builtIn(String m) throws IOException {
@@ -138,11 +147,10 @@ final class Tor {
         stop();
         unpack();
         data.mkdirs();
-        port = freePort();
-        int[] lanes = new int[LANES];
-        for (int i = 0; i < LANES; i++) lanes[i] = freePort();
-        lanePorts = lanes;
-        int ctl = freePort();
+        int[] free = freePorts(LANES + 2);
+        port = free[0];
+        lanePorts = Arrays.copyOfRange(free, 2, LANES + 2);
+        int ctl = free[1];
         File cookie = new File(data, "control_auth_cookie"), rc = new File(data, "torrc");
         cookie.delete();
         try (FileOutputStream o = new FileOutputStream(rc)) { o.write(torrc(m, custom, ctl, cookie).getBytes(StandardCharsets.UTF_8)); }
@@ -174,7 +182,7 @@ final class Tor {
                         pct = got[0];
                         last = System.currentTimeMillis();
                         l.status(m, pct, text, false);
-                        if (pct >= 100) return;
+                        if (pct >= 100) { watch(p, () -> proc == p, () -> { stop(); onLost.run(); }); return; }
                     }
                 } catch (IOException e) { if (c != null) c.close(); c = null; }
             }
@@ -182,6 +190,17 @@ final class Tor {
             stop();
             throw e;
         } finally { if (c != null) c.close(); }
+    }
+
+    // Tor уже работал и упал сам: android 12+ сам убивает дочерние процессы, когда их много. Нашу остановку не путаем: stop() убирает proc раньше
+    static Thread watch(Process p, java.util.function.BooleanSupplier ours, Runnable lost) {
+        Thread t = new Thread(() -> {
+            try { p.waitFor(); } catch (InterruptedException e) { return; }
+            if (ours.getAsBoolean()) lost.run();
+        }, "tor-watch");
+        t.setDaemon(true);
+        t.start();
+        return t;
     }
 
     synchronized void stop() {

@@ -291,9 +291,16 @@ with srv as url, sync_playwright() as p:
     page.wait_for_selector('h1', timeout=15000)
     r.ok('на главной — сайт руны, а не приложение', page.inner_text('h1').strip() == 'runa' and page.query_selector('#intro') is None)
     r.ok('кнопка «веб-версия» ведёт в приложение', page.evaluate("[...document.querySelectorAll('a.btn')].filter(a => /веб-версия/.test(a.textContent)).every(a => a.getAttribute('href') === 'app.html') && [...document.querySelectorAll('a.btn')].some(a => /веб-версия/.test(a.textContent))"))
+    # руна сразу убирает код из адресной строки, поэтому смотрим все адреса, через которые прошла страница, а не последний
+    seen = []
+    page.on('framenavigated', lambda f: seen.append(f.url))
     page.goto(url + '/#i=1234567890')
-    page.wait_for_url('**/app.html#i=1234567890', timeout=15000)
-    r.ok('старая ссылка-приглашение с главной уходит в приложение вместе с кодом', page.url.endswith('/app.html#i=1234567890'))
+    for _ in range(150):
+        if any(x.endswith('/app.html#i=1234567890') for x in seen) and page.url.endswith('/app.html'):
+            break
+        page.wait_for_timeout(100)
+    r.ok('старая ссылка-приглашение с главной уходит в приложение вместе с кодом', any(x.endswith('/app.html#i=1234567890') for x in seen), str(seen))
+    r.ok('и код не остаётся в адресной строке', page.url.endswith('/app.html'), page.url)
     page.goto(url + '/?m=weather')
     page.wait_for_url('**/app.html*', timeout=15000)
     wait_js(page, "localStorage.getItem('runa_mask_v1') === 'weather'", 15000)

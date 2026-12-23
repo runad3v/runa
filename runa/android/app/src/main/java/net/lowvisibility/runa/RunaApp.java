@@ -46,11 +46,14 @@ public final class RunaApp extends Application {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private String onion;
+    private volatile boolean wasOnline;
+    private final Runnable upkeepRun = this::upkeep, restart = this::startTor;
 
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("runa", MODE_PRIVATE);
         tor = new Tor(this);
+        tor.onLost = () -> { online = false; stPct = 0; changed(); startTor(); };
         NotificationManager nm = getSystemService(NotificationManager.class);
         NotificationChannel bg = new NotificationChannel(CH_BG, "работа в фоне", NotificationManager.IMPORTANCE_MIN);
         bg.setShowBadge(false);
@@ -113,13 +116,17 @@ public final class RunaApp extends Application {
                     stMode = m; stPct = pct; stText = text; changed();
                 });
                 prefs.edit().putString("last", mode).apply();
-                online = true;
-                ui.postDelayed(this::upkeep, 20_000);
+                online = wasOnline = true;
+                if (!tor.ready()) online = false;
+                ui.removeCallbacks(upkeepRun);
+                ui.postDelayed(upkeepRun, 20_000);
             } catch (Exception e) {
                 failText = e.getMessage() == null ? "tor не запустился" : e.getMessage();
             } finally {
                 starting = false;
                 changed();
+                ui.removeCallbacks(restart);
+                if (wasOnline && !online) ui.postDelayed(restart, 15_000);
             }
         }, "tor-start").start();
     }
@@ -131,7 +138,8 @@ public final class RunaApp extends Application {
             checkUpdate();
             checkApp();
         }, "upkeep").start();
-        ui.postDelayed(this::upkeep, SIX_H);
+        ui.removeCallbacks(upkeepRun);
+        ui.postDelayed(upkeepRun, SIX_H);
     }
 
     private void refreshBridges() {

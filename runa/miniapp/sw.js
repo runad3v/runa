@@ -52,9 +52,8 @@ async function verify(text) {
 }
 // Журнал выпусков лежит на втором сервере (вход). Обновление ставится, только если оно там записано: тайный выпуск
 // «для одного» пришлось бы показать всем. Адрес журнала берётся из уже установленного выпуска, а не из нового.
-async function listed(cur, rel) {
-  if (!cur || !cur.j) return;
-  const r = await fetch(new Request(cur.j, { cache: 'no-store', credentials: 'omit' }));
+async function journal(url) {
+  const r = await fetch(new Request(url, { cache: 'no-store', credentials: 'omit' }));
   if (!r.ok) throw new Error('journal ' + r.status);
   const seen = new Map();
   for (const line of (await r.text()).split('\n')) {
@@ -63,7 +62,19 @@ async function listed(cur, rel) {
     if (seen.has(v) && seen.get(v) !== h) throw new Error('release: журнал раздвоен');
     seen.set(v, h);
   }
-  if (seen.get(String(rel.v)) !== rel.mh) throw new Error('release: нет в журнале');
+  return seen;
+}
+async function listed(cur, rel) {
+  if (!cur || !cur.j) return;
+  if ((await journal(cur.j)).get(String(rel.v)) !== rel.mh) throw new Error('release: нет в журнале');
+}
+// Первая установка: сравнивать не с чем, и сервер мог бы выдать старый, честно подписанный выпуск с уже закрытой дырой. Журнал
+// (он на другом сервере) показывает, какой выпуск последний. Отставать можно на один: выкладка идёт не мгновенно. Журнал не
+// ответил — ставим, что есть: иначе его сбой не пускал бы в руну новых людей.
+async function fresh(rel) {
+  if (!rel.j) return;
+  let seen; try { seen = await journal(rel.j); } catch (e) { if (String(e && e.message).startsWith('release:')) throw e; return; }
+  if (Math.max(0, ...[...seen.keys()].map(Number)) > rel.v + 1) throw new Error('release: сервер отдаёт старый выпуск');
 }
 
 // ---------- что установлено ----------
@@ -86,7 +97,7 @@ function respond(rel, key, buf) {
   return new Response(buf, { status: 200, headers: h });
 }
 async function fetchVerified(rel, key) {
-  const r = await fetch(new Request(BASE + key, { cache: 'no-store' }));   // мимо HTTP-кэша браузера
+  const r = await fetch(new Request(BASE + key, { cache: 'no-store', credentials: 'omit' }));   // мимо HTTP-кэша браузера и без права ответа что-то стереть (Clear-Site-Data)
   if (!r.ok) throw new Error(key + ' ' + r.status);
   const buf = await r.arrayBuffer();
   if (await sha256(buf) !== rel.files[key]) throw new Error(key + ': не сошёлся с подписанным списком');
@@ -108,13 +119,14 @@ async function stage(rel, olds) {
   await Promise.all(Array.from({ length: 6 }, worker));
 }
 async function fetchRelease() {
-  const r = await fetch(new Request(BASE + 'release.json', { cache: 'no-store' }));
+  const r = await fetch(new Request(BASE + 'release.json', { cache: 'no-store', credentials: 'omit' }));
   if (!r.ok) throw new Error('release.json ' + r.status);
   return r.text();
 }
 // первая установка (или кэш пропал): берём выпуск с сервера, проверяем подпись и каждый файл
 async function bootstrap(st) {
   const rel = await verify(await fetchRelease());
+  await fresh(rel);
   await stage(rel, [st.prev, st.pend]);
   await metaPut(K_CUR, rel.raw); st.cur = rel;
   return rel;
@@ -134,7 +146,7 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   const st = await load(), rel = await verify(await fetchRelease());   // подпись не сошлась — установка отменяется
   if (st.cur && rel.v < st.cur.v) throw new Error('release: версия меньше установленной');
   if (st.cur && rel.v > st.cur.v) await listed(st.cur, rel);
-  if (!st.cur) { await stage(rel, [st.prev, st.pend]); await metaPut(K_CUR, rel.raw); st.cur = rel; }
+  if (!st.cur) { await fresh(rel); await stage(rel, [st.prev, st.pend]); await metaPut(K_CUR, rel.raw); st.cur = rel; }
   else if (rel.raw !== st.cur.raw && rel.v > st.cur.v) { await stage(rel, [st.cur, st.pend, st.prev]); await metaPut(K_PEND, rel.raw); st.pend = rel; }
   await metaPut(K_NEXT, JSON.stringify({ sw: rel.sw }));               // каким загрузчиком я себя считаю: вступит в силу при активации
   // Работающую руну не перехватываем: новый загрузчик ждёт, пока закроют все вкладки. Так прежний успевает ответить
@@ -188,8 +200,9 @@ async function serve(e, req, path) {
     if (e.resultingClientId) { st.pins[e.resultingClientId] = rel.fp; metaPut(K_PINS, JSON.stringify(st.pins)).catch(() => {}); }
     e.waitUntil(checkUpdate(false).catch(() => {}));
   } else if (st.prev && st.pins[e.clientId] === st.prev.fp) rel = st.prev;
-  let key = path || 'index.html';
-  if (!own(rel.files, key)) { if (!nav) return new Response('нет в выпуске', { status: 404 }); key = 'index.html'; }
+  const key = path || 'index.html';
+  // незнакомый адрес: на главную переходим, а не отдаём её здесь — её относительные ссылки с чужой глубины вели бы в никуда
+  if (!own(rel.files, key)) return nav ? Response.redirect(new URL(BASE, self.location).href, 302) : new Response('нет в выпуске', { status: 404 });
   const c = await caches.open(cname(rel)), hit = await c.match(key);
   if (hit) return hit;
   try { const r = await fetchVerified(rel, key); c.put(key, r.clone()).catch(() => {}); return r; }   // кэш почистил браузер: берём заново и проверяем
@@ -200,9 +213,13 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   let url; try { url = new URL(req.url); } catch { return; }
-  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE) || live(url.pathname)) return;   // чужое и живое не трогаем
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;   // чужое не трогаем
   const path = url.pathname.slice(BASE.length);
-  if (path === 'release.json' || path === 'sw.js' || path === 'sw-pq.js') return;   // их проверяет сам загрузчик (подпись) и браузер
+  // Мимо проверки идут только запросы данных из кода страницы (fetch: у них пустой destination). Страница, фрейм, скрипт или воркер с
+  // тех же адресов — нет: иначе по ссылке «/r/что-угодно» или «/release.json» сервер мог бы отдать свою страницу на адресе руны,
+  // без подписи, и она прочла бы ключи из хранилища. Такой переход открывает подписанную главную.
+  const data = req.mode !== 'navigate' && req.destination === '';
+  if (data && (live(url.pathname) || path === 'release.json' || path === 'sw.js' || path === 'sw-pq.js')) return;   // список проверяет сам загрузчик, sw.js — браузер
   e.respondWith(serve(e, req, path));
 });
 

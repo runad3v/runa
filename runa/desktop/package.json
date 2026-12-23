@@ -1,7 +1,7 @@
 {
   "name": "runa-desktop",
   "productName": "runa",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "description": "runa — мессенджер без номера, почты и имени. приложение для windows со встроенным tor.",
   "main": "main.js",
   "private": true,
@@ -12,7 +12,7 @@
     "dist": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0"
   },
   "build": {
@@ -29,6 +29,7 @@
       "main.js",
       "tor.js",
       "guard.js",
+      "headers.js",
       "update.js",
       "verify.js",
       "status.html",
@@ -70,7 +71,7 @@
       "uninstallDisplayName": "runa"
     },
     "electronDist": "node_modules/electron/dist",
-    "electronVersion": "45.7.0",
+    "electronVersion": "45.8.2",
     "electronFuses": {
       "runAsNode": false,
       "enableCookieEncryption": true,

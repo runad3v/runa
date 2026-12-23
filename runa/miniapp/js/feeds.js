@@ -10,6 +10,7 @@
 const K_POST = 1, K_KEYS = 2, K_MSG = 3, K_Q = 4, K_POST2 = 5;
 const MAX_SKIP = 500, SKIP_KEEP = 200, PEND_CAP = 80, Q_EVERY = 50, Q_AGE = 864e5, EP_KEEP = 3 * 864e5, EP_MAX = 16, FRESH = 5 * 60e3;
 const ED = 64, PQS = 2420, PQK = 1312, Q_LEN = 32 + PQK + ED + PQS;
+const FRAG_OWN = 4, FRAG_ALL = 24, JOIN_WAIT = 20, JOIN_TTL = 7 * 864e5;
 const FEED_SLOTS = 6, READ_EVERY = 4, ROT_AGE = 864e5, ROT_MSGS = 100, KEEP_EVERY = 864e5;
 const GROUP_LIMIT = 100, CHANNEL_LIMIT = 500, WRAP = 8 + 32 + 1088 + 12 + 16 + 160, WRAPS_PER = 3;
 export const PERMS = ['post', 'edit', 'del', 'pin', 'info', 'inv', 'ban', 'adm'];
@@ -31,7 +32,7 @@ export function createFeeds(c) {
   const rd32 = (b, o) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
   const fbytes = f => te.encode(f.f);
   const keyId = xpub => sha256(xpub).slice(0, 8);
-  const mine = f => f.roster && f.roster[f.me.pk];
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const can = (f, pk, perm) => { if (!f.roster) return false; const r = f.roster[pk]; if (!r) return false; if (r.role === 'owner') return true; if (f.kind === 'g' && perm === 'post') return true; return r.role === 'admin' && (r.perms || []).includes(perm); };
   const isAdmin = f => !!f.w && (f.kind === 'g' ? !!f.o || can(f, f.me.pk, 'ban') : true);
 
@@ -301,9 +302,19 @@ export function createFeeds(c) {
   }
   function onPart(f, a, b) {
     if (typeof b.g !== 'string' || b.g.length > 32 || !Number.isInteger(b.i) || !Number.isInteger(b.n) || b.n < 2 || b.n > 64 || b.i < 0 || b.i >= b.n || typeof b.d !== 'string') return null;
-    f.frag = f.frag || {}; const k = a + ':' + b.g, cur = f.frag[k] || (f.frag[k] = { n: b.n, p: {}, ts: now() });
-    cur.p[b.i] = b.d;
+    if (b.d.length > 2 * PART) return null;
+    f.frag = f.frag || {}; const k = a + ':' + b.g;
     for (const [kk, v] of Object.entries(f.frag)) if (now() - v.ts > 864e5) delete f.frag[kk];
+    // Недособранное лежит в памяти сутки. Чтобы один участник не забил её обрывками, у автора их не больше FRAG_OWN, у ленты —
+    // не больше FRAG_ALL: лишние уходят, начиная со старых.
+    if (!f.frag[k]) {
+      const old = pre => Object.keys(f.frag).filter(x => x.startsWith(pre)).sort((x, y) => f.frag[x].ts - f.frag[y].ts);
+      for (const x of old(a + ':').slice(0, Math.max(0, old(a + ':').length - FRAG_OWN + 1))) delete f.frag[x];
+      for (const x of old('').slice(0, Math.max(0, old('').length - FRAG_ALL + 1))) delete f.frag[x];
+    }
+    const cur = f.frag[k] || (f.frag[k] = { n: b.n, p: {}, ts: now() });
+    if (cur.n !== b.n) return null;
+    cur.p[b.i] = b.d;
     if (Object.keys(cur.p).length < cur.n) return null;
     delete f.frag[k];
     try { const body = JSON.parse(td.decode(cat(...Array.from({ length: cur.n }, (_, i) => unb64(cur.p[i]))))); return body && typeof body.t === 'string' && body.t !== 'fp' ? body : null; } catch { return null; }
@@ -367,33 +378,47 @@ export function createFeeds(c) {
   }
   function applyRoster(f, a, body) {
     if (a === f.me.pk) return;                                  // своё эхо: у нас состав уже свежий
-    if (a !== f.owner && !can(f, a, 'adm') && !can(f, a, 'ban') && !can(f, a, 'inv') && !can(f, a, 'info')) return;
+    if (a !== f.owner && !can(f, a, 'ban') && !can(f, a, 'info')) return;
     const before = f.roster ? Object.keys(f.roster) : [];
     if ((body.rev | 0) <= (f.rev || 0) && a !== f.owner) return;
-    if (typeof body.name === 'string' && cleanName(body.name)) f.name = cleanName(body.name);
-    if (typeof body.about === 'string') f.about = body.about.slice(0, 300);
-    if (body.ava === null) delete f.ava; else if (body.ava !== undefined && avaOk(body.ava)) f.ava = normAva(body.ava);
-    f.rev = Math.max(f.rev || 0, body.rev | 0);
-    const mayAdm = a === f.owner || can(f, a, 'adm'), next = {};
-    const qOf = (pk, x) => (a === f.owner ? (isQh(x) ? x : '') : (f.roster && f.roster[pk] && f.roster[pk].q) || '');   // отпечатки ключей задаёт только владелец
-    const full = body.m && typeof body.m === 'object' ? body.m : body.z && f.ak ? openAk(f, body.z) : null;
-    for (const [pk, r] of Object.entries(full || {})) {
-      if (!r || typeof r !== 'object') continue;
-      next[pk] = { nm: cleanName(r.nm) || 'участник', role: 'member', perms: [], label: typeof r.label === 'string' ? r.label.slice(0, 40) : '', q: qOf(pk, r.q) };
+    if (a === f.owner || can(f, a, 'info')) {
+      if (typeof body.name === 'string' && cleanName(body.name)) f.name = cleanName(body.name);
+      if (typeof body.about === 'string') f.about = body.about.slice(0, 300);
+      if (body.ava === null) delete f.ava; else if (body.ava !== undefined && avaOk(body.ava)) f.ava = normAva(body.ava);
     }
-    for (const [pk, r] of Object.entries(body.adm && typeof body.adm === 'object' ? body.adm : {})) {
-      const role = pk === f.owner ? 'owner' : r && r.role === 'admin' && (mayAdm || (f.roster && f.roster[pk] && f.roster[pk].role === 'admin')) ? 'admin' : null;
-      if (!role) continue;
-      next[pk] = Object.assign(next[pk] || { nm: role === 'owner' ? 'владелец' : 'админ' }, { role, perms: role === 'owner' ? PERMS.slice() : (Array.isArray(r.perms) ? r.perms.filter(p => PERMS.includes(p)) : []) });
-      const qq = qOf(pk, r.q); if (qq) next[pk].q = qq;
+    // номер состава от админа растёт не больше чем на один: иначе он поставил бы огромный, и правки других админов не принимались бы
+    f.rev = Math.max(f.rev || 0, a === f.owner ? body.rev | 0 : Math.min(body.rev | 0, (f.rev || 0) + 1));
+    const full = body.m && typeof body.m === 'object' ? body.m : body.z && f.ak ? openAk(f, body.z) : null, adm = body.adm && typeof body.adm === 'object' ? body.adm : {};
+    let next = {};
+    if (a !== f.owner) {
+      // Состав от админа. Права проверяет каждый, кто его читает, а не клиент админа: из него берётся только то, на что у него есть
+      // право, — кого он убрал («удалять участников»). Людей добавляет, роли и отпечатки ключей раздаёт только владелец. Раньше
+      // любого права («приглашать», «менять профиль») хватало, чтобы изменённый клиент выкинул кого угодно и переименовал группу.
+      next = Object.assign({}, f.roster);
+      if (can(f, a, 'ban')) for (const [pk, r] of Object.entries(f.roster)) {
+        if (pk === f.owner || pk === a) continue;
+        if (full ? !own(full, pk) : r.role === 'admin' && !own(adm, pk)) delete next[pk];
+      }
+    } else {
+      const qOf = x => (isQh(x) ? x : '');
+      for (const [pk, r] of Object.entries(full || {})) {
+        if (!r || typeof r !== 'object') continue;
+        next[pk] = { nm: cleanName(r.nm) || 'участник', role: 'member', perms: [], label: typeof r.label === 'string' ? r.label.slice(0, 40) : '', q: qOf(r.q) };
+      }
+      for (const [pk, r] of Object.entries(adm)) {
+        const role = pk === f.owner ? 'owner' : r && r.role === 'admin' ? 'admin' : null;
+        if (!role) continue;
+        next[pk] = Object.assign(next[pk] || { nm: role === 'owner' ? 'владелец' : 'админ' }, { role, perms: role === 'owner' ? PERMS.slice() : (Array.isArray(r.perms) ? r.perms.filter(p => PERMS.includes(p)) : []) });
+        const qq = qOf(r.q); if (qq) next[pk].q = qq;
+      }
+      if (!full && f.roster) for (const [pk, r] of Object.entries(f.roster)) if (!next[pk] && r.role === 'member') next[pk] = r;
     }
     if (!next[f.owner]) return;                                 // без владельца состав не принимаем
     if (f.oq) next[f.owner].q = f.oq;                           // отпечаток владельца — только из приглашения
-    if (!full && f.roster) for (const [pk, r] of Object.entries(f.roster)) if (!next[pk] && r.role === 'member') next[pk] = r;
     for (const pk of Object.keys(f.qk || {})) if (!next[pk] || !next[pk].q || (f.qk[pk] && qHash(unb64(f.qk[pk])) !== next[pk].q)) delete f.qk[pk];
     f.roster = next; f.again = 1;
     // админ с правом удалять убрал участника — ключ меняет клиент владельца: только у него ключи участников
-    if (f.o && full && before.some(pk => !next[pk])) { for (const pk of before) if (!next[pk] && f.mk) delete f.mk[pk]; reKey(f); }
+    if (f.o && before.some(pk => !next[pk])) { for (const pk of before) if (!next[pk] && f.mk) delete f.mk[pk]; reKey(f); }
   }
   async function reKey(f) {
     if (f.kind === 'g') { try { const w2 = b64u(randomBytes(32)); await fnet(f).feedKeep({ f: f.f, o: f.o, w2 }); f.w = w2; } catch {} }
@@ -454,11 +479,33 @@ export function createFeeds(c) {
     if (Object.keys(f.roster).length >= (f.kind === 'g' ? GROUP_LIMIT : CHANNEL_LIMIT)) throw new Error(f.kind === 'g' ? 'в группе уже 100 человек — пока такой предел' : 'в канале уже 500 участников');
     const s = b64u(randomBytes(12)); f.invites = f.invites || {};
     f.invites[s] = { label: cleanName(label) || 'приглашение', exp: now() + 7 * 864e5 };
+    // Впускает только владелец: ключи участников — у него. Поэтому о приглашении админа он должен узнать: в ленту уходит хэш
+    // секрета и пометка под ключом админов. Сам секрет знает только тот, у кого ссылка. (До выпуска 72 владелец о таких
+    // приглашениях не знал, и пришедший по ним ждал вечно.)
+    if (!f.o) postBody(f, { t: 'iv', z: sealAk(f, { h: invHash(s), label: f.invites[s].label, exp: f.invites[s].exp }) });
     persist();
     // компактно, чтобы влезло в qr: [2][вид 1][лента 16][ключ владельца 32][отпечаток его ML-DSA 32][ящик 32][X25519 32][ML-KEM 1184][секрет 12]
     // [откуда читать 4][название]. Раньше этого места новичку читать незачем: прошлые эпохи ему не открыть
     const bk = boxKeys(f.jb);
     return b64u(cat(Uint8Array.of(2, f.kind === 'g' ? 2 : 1), c.unb64u(f.f), unb64(f.owner), unb64(f.oq), c.unb64u(f.jb.w), bk.x, bk.k, c.unb64u(s), u32(f.after || 0), te.encode(f.name).slice(0, 80)));
+  }
+  const IV_INFO = te.encode('runa-feed-inv-v1'), invHash = s => hex(sha256(cat(IV_INFO, te.encode(s)))).slice(0, 32);
+  function onAdminInvite(f, a, body) {
+    if (!f.o || !f.ak || a === f.owner || !can(f, a, 'inv')) return;
+    const v = openAk(f, body.z);
+    if (!v || typeof v.h !== 'string' || !/^[0-9a-f]{32}$/.test(v.h) || !(v.exp > now()) || v.exp > now() + 8 * 864e5) return;
+    f.inva = f.inva || {};
+    for (const [h, x] of Object.entries(f.inva)) if (!(x.exp > now())) delete f.inva[h];
+    if (f.inva[v.h] || Object.values(f.inva).filter(x => x.by === a).length >= 100) return;
+    f.inva[v.h] = { label: cleanName(v.label) || 'приглашение', exp: v.exp, by: a };
+    // пришедший мог успеть раньше, чем владелец прочитал ленту: его записка подождала
+    const w = (f.jwait || []).filter(x => now() - x.ts < JOIN_TTL); f.jwait = w.filter(x => x.h !== v.h); if (!f.jwait.length) delete f.jwait;
+    for (const x of w) if (x.h === v.h) onJoin(f, unb64(x.d));
+  }
+  function inviteFor(f, s) {
+    const own1 = f.invites && own(f.invites, s) ? f.invites[s] : null; if (own1) return own1;
+    const h = invHash(s), x = f.inva && own(f.inva, h) ? f.inva[h] : null;
+    return x && can(f, x.by, 'inv') ? x : null;                // админа разжаловали — его приглашения больше не действуют
   }
   function readInvite(code) {
     let b; try { b = c.unb64u(code); } catch { return null; }
@@ -483,7 +530,11 @@ export function createFeeds(c) {
     let m; try { m = JSON.parse(td.decode(p)); } catch { return; }
     if (m && m.t === 'rk') return onWrapKey(f, m);
     if (!m || m.t !== 'join' || typeof m.s !== 'string') return;
-    const inv = (f.invites || {})[m.s]; if (!inv || inv.used || inv.exp < now()) return;
+    const inv = inviteFor(f, m.s);
+    if (!inv && m.s.length <= 32 && f.roster && Object.values(f.roster).some(x => x.role === 'admin' && (x.perms || []).includes('inv'))) {
+      const h = invHash(m.s); f.jwait = (f.jwait || []).filter(x => now() - x.ts < JOIN_TTL && x.h !== h).concat({ h, d: b64(wire), ts: now() }).slice(-JOIN_WAIT);
+    }
+    if (!inv || inv.used || inv.exp < now()) return;
     try { if (unb64(m.pk).length !== 32 || unb64(m.x).length !== 32 || unb64(m.k).length !== 1184 || !isQh(m.q) || unb64(m.rs).length !== 32) return; } catch { return; }
     if (f.roster[m.pk]) return;
     if (Object.keys(f.roster).length >= (f.kind === 'g' ? GROUP_LIMIT : CHANNEL_LIMIT)) return;
@@ -513,6 +564,10 @@ export function createFeeds(c) {
     const r = await net.dir('get', { t: tag }); if (r.status !== 200 || !r.d.c) return null;
     try { const x = JSON.parse(r.d.c); return x && x.v === 1 ? x : null; } catch { return null; }
   }
+  // отпечаток ключей владельца едет в ссылке на канал: по нему видно, если сервер подсунул под тегом другой канал
+  const pinOf = (op, q) => c.pinOf('runa-chan-pin-v1', cat(unb64(op), unb64(q)));
+  const pin = id => { const f = F()[id]; return f && f.pub && f.qk && f.qk[f.owner] ? pinOf(f.owner, f.qk[f.owner]) : ''; };
+  const cardPin = cd => { try { return pinOf(cd.op, cd.q); } catch { return ''; } };
   function subscribe(cd) {
     const id = 'f' + cd.f; if (F()[id]) return id;
     let q = null; try { q = typeof cd.q === 'string' && unb64(cd.q).length === PQK ? cd.q : null; } catch {}
@@ -625,6 +680,7 @@ export function createFeeds(c) {
       return;
     }
     if (r.body.t === 'as') { if (f.ak && (r.a === f.owner || can(f, r.a, 'inv'))) { const v = openAk(f, r.body.z); if (v && v.jb && typeof v.jb.r === 'string') f.jb = v.jb; } return; }
+    if (r.body.t === 'iv') return onAdminInvite(f, r.a, r.body);
     if (!f.roster && r.body.t !== 'm' && f.kind === 'g') return;
     apply(f, r.a, r.body);
   }
@@ -682,6 +738,17 @@ export function createFeeds(c) {
     await Promise.allSettled(Object.values(F()).filter(f => f.o).flatMap(f => [
       fnet(f).feedDel({ f: f.f, o: f.o }), f.tag ? fnet(f).dir('del', { t: f.tag, o: f.o }) : null, f.jb ? fnet(f).del([f.jb.r]) : null].filter(Boolean)));
   }
+  // Состояние поднято из копии: цепочка автора в ней старая, и её ключи уже были потрачены. Прокручиваем её вперёд (за эпоху
+  // сообщений не больше сотни, читатели терпят пропуск до MAX_SKIP), владелец ещё и сразу меняет ключ эпохи.
+  const RESTORE_STEP = 200;
+  function onRestore() {
+    for (const f of Object.values(F())) {
+      if (!f.pq) continue;
+      for (const e of Object.values(f.eps || {})) { const ch = e.ch && e.ch[f.me.pk]; if (!ch) continue; let ck = unb64(ch.ck); for (let i = 0; i < RESTORE_STEP; i++) ck = step(ck)[1]; ch.ck = b64(ck); ch.n += RESTORE_STEP; }
+      delete f.qs; f.fresh = 0;
+      if (f.o && f.w && !(f.kind === 'c' && f.pub) && f.ep) { try { rotate(f); publishRoster(f); } catch {} }
+    }
+  }
   const owned = () => Object.values(F()).some(f => f.o);
   const keyOfW = w => { const f = Object.values(F()).find(x => x.w === w); return f ? 'feed:' + f.f : null; };
   async function leave(id) {
@@ -735,6 +802,6 @@ export function createFeeds(c) {
     persist(); emit('change');
     return id;
   }
-  return { wipePackets, wipeOwned, owned, keyOfW, create, setTag, invite, grantAdmin, onGrant, readInvite, join, onJoin, boxes, find, byTag, subscribe, send, edit, remove, react, tick, leave, setRole, removeMember, update, info, list, markRead, nameOf, rotate: id => rotate(F()[id]), card: id => card(F()[id]),
+  return { wipePackets, wipeOwned, onRestore, owned, keyOfW, create, setTag, invite, grantAdmin, onGrant, readInvite, join, onJoin, boxes, find, byTag, subscribe, pin, cardPin, send, edit, remove, react, tick, leave, setRole, removeMember, update, info, list, markRead, nameOf, rotate: id => rotate(F()[id]), card: id => card(F()[id]),
     probe: (id, d) => { const f = F()[id], pkt = unb64(d); return pkt[0] === K_MSG ? openMsg(f, pkt) : pkt[0] === K_Q ? openQ(f, pkt) : pkt[0] === K_POST2 ? openPost2(f, pkt) : openPost(f, pkt); } };
 }

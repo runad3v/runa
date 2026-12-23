@@ -10,13 +10,18 @@ const verify = require('./verify');
 const SITE = 'https://lowvisibility.net/';
 const DL = 'https://api.lowvisibility.net/dl/';
 
+// Подпись закрывает список, а список — каждый файл. Папка обновлений лежит в профиле пользователя, и любая программа с его правами
+// могла бы поправить в ней скрипт: одной проверки «файл есть» мало, сверяем хэш (так же делает руна для Android).
+const intact = (dir, rel) => Object.entries(rel.files).every(([f, want]) => { try { return verify.sha256(fs.readFileSync(path.join(dir, f))) === want; } catch { return false; } });
+
 function current(userDir, bundledDir, k) {
   let best = { dir: bundledDir, rel: verify.release(k, fs.readFileSync(path.join(bundledDir, 'release.json'), 'utf8')) };
+  if (!intact(bundledDir, best.rel)) throw new Error('файлы руны на этом компьютере изменены. скачай установщик заново');
   try {
     const cur = JSON.parse(fs.readFileSync(path.join(userDir, 'current.json'), 'utf8'));
     const dir = path.join(userDir, 'releases', String(cur.v));
     const rel = verify.release(k, fs.readFileSync(path.join(dir, 'release.json'), 'utf8'));
-    if (rel.v === cur.v && rel.v > best.rel.v && Object.keys(rel.files).every(f => fs.existsSync(path.join(dir, f)))) best = { dir, rel };
+    if (rel.v === cur.v && rel.v > best.rel.v && intact(dir, rel)) best = { dir, rel };
   } catch {}
   return best;
 }
@@ -30,9 +35,11 @@ async function check(fetch, userDir, k, have) {
   const text = await get(SITE + 'release.json');
   const rel = verify.release(k, text);
   if (rel.v <= have.v) return null;
+  const done = path.join(userDir, 'releases', String(rel.v));
+  try { if (JSON.parse(fs.readFileSync(path.join(userDir, 'current.json'), 'utf8')).v === rel.v && fs.readFileSync(path.join(done, 'release.json'), 'utf8') === text && intact(done, rel)) return rel.v; } catch {}
   if (!have.j) throw new Error('у текущего выпуска нет журнала: обновляйся новым установщиком');
   verify.listed(await get(have.j), rel);
-  const part = path.join(userDir, 'releases', rel.v + '.part'), done = path.join(userDir, 'releases', String(rel.v));
+  const part = path.join(userDir, 'releases', rel.v + '.part');
   fs.rmSync(part, { recursive: true, force: true });
   for (const [f, want] of Object.entries(rel.files)) {
     if (f.includes('..') || path.isAbsolute(f)) throw new Error('странное имя файла в выпуске');
@@ -65,7 +72,7 @@ async function installer(fetch, k, dir, have) {
   if (typeof d.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(d.version) || !newer(d.version, have)) return null;
   if (!/^runa-setup-\d+\.\d+\.\d+\.exe$/.test(d.file || '') || !/^[0-9a-f]{64}$/.test(d.sha256 || '') || !(d.size > 0 && d.size < 400e6)) throw new Error('описание установщика: формат');
   const file = path.join(dir, d.file);
-  try { if (fs.statSync(file).size === d.size && verify.sha256(fs.readFileSync(file)) === d.sha256) return { v: d.version, file }; } catch {}
+  try { if (fs.statSync(file).size === d.size && verify.sha256(fs.readFileSync(file)) === d.sha256) return { v: d.version, file, sha256: d.sha256 }; } catch {}
   const res = await fetch(DL + d.file, { cache: 'no-store' });
   if (!res.ok) throw new Error(d.file + ' ' + res.status);
   const buf = Buffer.from(await res.arrayBuffer());
@@ -73,7 +80,7 @@ async function installer(fetch, k, dir, have) {
   fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(dir)) if (/^runa-setup-/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
   fs.writeFileSync(file, buf);
-  return { v: d.version, file };
+  return { v: d.version, file, sha256: d.sha256 };
 }
 
 module.exports = { current, check, installer, newer };

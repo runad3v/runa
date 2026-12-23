@@ -2,27 +2,27 @@
 # runa: выдача короткоживущих паролей для coturn (схема TURN REST API).
 # Слушает только 127.0.0.1; наружу его показывает Caddy по https. Только стандартная библиотека.
 # Пароль живёт 1 час и подписан общим секретом (HMAC-SHA1) — сам секрет клиенту не отдаётся.
-import base64, hashlib, hmac, json, os, secrets, sys, time
+import base64, hashlib, hmac, json, os, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SECRET = open(os.environ.get('RUNA_SECRET_FILE', '/etc/runa-turn/secret'), 'rb').read().strip()
 ORIGINS = {o.strip().rstrip('/') for o in os.environ['RUNA_ORIGIN'].split(',') if o.strip()}
 TTL = 3600
 LIMIT, WINDOW = 20, 60                                  # не больше 20 выдач в минуту с одного адреса
-hits = {}
+SALT, hits, LOCK = secrets.token_bytes(32), {}, threading.Lock()   # адрес лежит только как HMAC со случайной солью процесса, как у почты и микса
 
 
 def allowed(ip):
-    now = time.time()
-    arr = [t for t in hits.get(ip, []) if now - t < WINDOW]
-    if len(arr) >= LIMIT:
-        hits[ip] = arr
-        return False
-    arr.append(now)
-    hits[ip] = arr
-    if len(hits) > 5000:                                # не растём бесконечно
-        for k in [k for k, v in hits.items() if not v or now - v[-1] > WINDOW]:
+    now, key = time.time(), hmac.new(SALT, ip.encode(), hashlib.sha256).digest()[:16]
+    with LOCK:
+        for k in [k for k, v in hits.items() if not v or now - v[-1] > WINDOW]:   # отжившее убираем сразу: ничего не копится
             hits.pop(k, None)
+        arr = [t for t in hits.get(key, []) if now - t < WINDOW]
+        if len(arr) >= LIMIT:
+            hits[key] = arr
+            return False
+        arr.append(now)
+        hits[key] = arr
     return True
 
 

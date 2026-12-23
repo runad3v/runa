@@ -65,9 +65,9 @@ OBB_ITEM = 65536                        # запрос в пачке опрос�
 OBB_ITEMS = 512                         # запросов в одной пачке
 OB_PATHS = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feed', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del', '/q/inv/put': 'inv', '/q/inv/take': 'inv',
             '/q/tx/put': 'txput', '/q/tx/take': 'txtake'}    # запись идёт только через /q/mix: иначе её не с чем перемешать
-TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{43}$')
+TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{43}\Z')
 # Тег: только латиница, цифры и «_», с буквы, 3–24 знака. Русская «а» и латинская «a» выглядят одинаково — поэтому только латиница.
-TAG_RE = re.compile(r'^[a-z][a-z0-9_]{2,23}$')
+TAG_RE = re.compile(r'^[a-z][a-z0-9_]{2,23}\Z')
 TAG_KEY_LEN = 32 + 1184                # открытый ключ двери: X25519 и ML-KEM-768 — заявку запечатывают обоими
 TAG_RESERVED = frozenset({'runa', 'admin', 'support', 'official', 'news', 'help', 'security', 'system', 'root', 'moderator', 'mod', 'owner',
                           'lowvisibility', 'service', 'team', 'staff', 'info', 'bot', 'tor', 'mix'})
@@ -83,17 +83,21 @@ FEEDS_TOTAL = int(os.environ.get('RUNA_MAILBOX_FEEDS_TOTAL', str(8 * 1024 * 1024
 MAX_FEEDS = 50_000
 FEED_SLOTS = 6                          # чтение пачкой: всегда ровно 6 лент (настоящие и пустышки)
 FEED_PER = 2                            # и по 2 пакета с каждой — ответ всегда одного размера
-FEED_RE = re.compile(r'^[A-Za-z0-9_-]{22}$')
+FEED_RE = re.compile(r'^[A-Za-z0-9_-]{22}\Z')
 DIR_FIND = 20
 SAME_NAME = 3                           # одинаковых названий в поиске без проверки — не больше трёх
 CONFUSABLE = str.maketrans({'a': 'а', 'e': 'е', 'o': 'о', 'p': 'р', 'c': 'с', 'x': 'х', 'y': 'у', 'k': 'к', 'm': 'м', 't': 'т', 'h': 'н', 'b': 'в',
                             '0': 'о', '3': 'з', '6': 'б', 'r': 'г', 'u': 'и', 'n': 'п', 'ё': 'е', 'й': 'и'})
 
 
+def ob_path_ok(path):
+    return isinstance(path, str) and path in OB_PATHS
+
+
 def norm_name(name):
     """Название для сравнения: строчные, без пробелов и знаков, похожие латинские буквы — как русские."""
     return ''.join(ch for ch in name.lower().translate(CONFUSABLE) if ch.isalnum())[:64]
-MID_RE = re.compile(r'^[0-9a-f]{12}$')
+MID_RE = re.compile(r'^[0-9a-f]{12}\Z')
 
 
 def b64u(b):
@@ -119,6 +123,10 @@ def valid_token(t):
 
 def round_up_hour(t):
     return int(math.ceil(t / HOUR) * HOUR)     # точное время в базе не храним
+
+
+def inflight_max(ip, mix):
+    return MAX_INFLIGHT_PER_IP * (LOCAL_SCALE if mix or ip == '127.0.0.1' else 1)
 
 
 class Full(Exception):
@@ -149,11 +157,12 @@ class Store:
           CREATE INDEX IF NOT EXISTS dir_norm ON dir(norm);
         ''')
 
-    def _db_full(self):
+    def _db_full(self, feeds=False):
+        """Есть ли место. Лентам последняя четверть базы не достаётся: сколько бы их ни набили, письма и новые очереди ходят."""
         # свободные страницы не считаем: файл sqlite не сжимается сам, иначе сервер заблокировался бы навсегда
         pages = self.db.execute('PRAGMA page_count').fetchone()[0] - self.db.execute('PRAGMA freelist_count').fetchone()[0]
         size = self.db.execute('PRAGMA page_size').fetchone()[0]
-        return pages * size >= MAX_DB_BYTES
+        return pages * size >= (MAX_DB_BYTES * 3 // 4 if feeds else MAX_DB_BYTES)
 
     def new_queue(self):
         r, w = secrets.token_bytes(32), secrets.token_bytes(32)
@@ -253,7 +262,7 @@ class Store:
     def feed_new(self):
         f, w, o = b64u(secrets.token_bytes(16)), b64u(secrets.token_bytes(32)), b64u(secrets.token_bytes(32))
         with self.lock:
-            if self.db.execute('SELECT COUNT(*) FROM feed').fetchone()[0] >= MAX_FEEDS or self._db_full():
+            if self.db.execute('SELECT COUNT(*) FROM feed').fetchone()[0] >= MAX_FEEDS or self._db_full(feeds=True):
                 raise Full()
             self.db.execute('INSERT INTO feed(id, wh, oh, last) VALUES(?,?,?,?)', (f, hashlib.sha256(w.encode()).digest(), hashlib.sha256(o.encode()).digest(), round_up_hour(self.now())))
         return f, w, o
@@ -273,13 +282,13 @@ class Store:
                 return False
             f, used = row
             total = self.db.execute('SELECT COALESCE(SUM(bytes),0) FROM feed').fetchone()[0]
-            if total + len(data) > FEEDS_TOTAL or self._db_full():
+            if total + len(data) > FEEDS_TOTAL or self._db_full(feeds=True):
                 raise Full()
             while used + len(data) > FEED_MAX:
                 old = self.db.execute('SELECT seq, LENGTH(d) FROM post WHERE f=? ORDER BY seq LIMIT 64', (f,)).fetchall()
                 if not old:
                     break
-                self.db.execute('DELETE FROM post WHERE seq<=?', (old[-1][0],))
+                self.db.execute('DELETE FROM post WHERE f=? AND seq<=?', (f, old[-1][0]))   # номера сквозные: без f=? стёрлись бы и чужие ленты
                 used -= sum(n for _, n in old)
                 self.db.execute('UPDATE feed SET trim=1 WHERE id=?', (f,))
             self.db.execute('INSERT INTO post(f, ts, media, d) VALUES(?,?,?,?)', (f, round_up_hour(self.now()), 1 if data[:1] == b'\x03' else 0, data))
@@ -287,7 +296,7 @@ class Store:
         return True
 
     def feed_read(self, slots):
-        """slots: [(лента, после какого номера)]. На каждую — до FEED_PER пакетов; есть ли ещё; срезалось ли старое."""
+        """slots: [(лента, после какого номера)], от одной (дорожки Tor: каждая лента своей цепочкой) до FEED_SLOTS. На каждую — до FEED_PER пакетов; есть ли ещё; срезалось ли старое."""
         out = []
         with self.lock:
             for f, after in slots:
@@ -326,6 +335,8 @@ class Store:
             row = self.db.execute('SELECT oh, norm, review FROM dir WHERE t=?', (t,)).fetchone()
             if row and not hmac.compare_digest(row[0], oh):
                 return 409
+            if not row and (self.db.execute('SELECT COUNT(*) FROM dir').fetchone()[0] >= MAX_TAGS or self._db_full(feeds=True)):
+                raise Full()
             review = row[2] if row and row[1] == nm else 0
             if not review and listed and nm and self.db.execute('SELECT COUNT(*) FROM dir WHERE norm=? AND t<>? AND listed=1 AND review=0', (nm, t)).fetchone()[0] >= SAME_NAME:
                 review = 1                       # четвёртый канал с тем же названием — в поиск только после проверки владельцем сервера
@@ -675,10 +686,13 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
                 return self._fail(404)
             self._send(200, {'ok': True, 'v': 1})
 
+        def _from_mix(self):
+            return bool(sealer and mix_key) and hmac.compare_digest((self.headers.get('X-Mix-Key') or '').encode(), mix_key.encode())
+
         def do_POST(self):
-            ip = self._ip()
+            ip, mix = self._ip(), self._from_mix()
             with inflight_lock:
-                if inflight.get(ip, 0) >= MAX_INFLIGHT_PER_IP * (LOCAL_SCALE if ip == '127.0.0.1' else 1):
+                if inflight.get(ip, 0) >= inflight_max(ip, mix):
                     over = True
                 else:
                     over = False
@@ -706,7 +720,7 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
 
         def _route(self):
             if self.path in ('/q/mix', '/q/ob', '/q/obb'):     # только от ретранслятора: у него общий с почтой секрет
-                if not (sealer and mix_key) or not hmac.compare_digest((self.headers.get('X-Mix-Key') or '').encode(), mix_key.encode()):
+                if not self._from_mix():
                     return self._fail(404 if not (sealer and mix_key) else 403)
                 return self._do_mix() if self.path == '/q/mix' else self._do_ob() if self.path == '/q/ob' else self._do_obb()
             action = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feed', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/send': 'send', '/q/sendb': 'sendb', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del',
@@ -825,7 +839,7 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
                 path = hdr['p']
             except (ValueError, KeyError, TypeError):
                 return 400, b''
-            if len(key) != 32 or path not in OB_PATHS or not 0 <= size <= len(plain) - 2 - n:
+            if len(key) != 32 or not ob_path_ok(path) or not 0 <= size <= len(plain) - 2 - n:
                 return 400, b''
             self._ob = {'body': plain[2 + n:2 + n + size], 'token': hdr.get('t'), 'out': None}
             saved = self.path
@@ -1010,15 +1024,15 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
                 return res and self._send(201, {'f': res[0], 'w': res[1], 'o': res[2]})
             if op == '/feed/read':
                 slots = d.get('s')
-                if not isinstance(slots, list) or len(slots) != FEED_SLOTS or not all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and FEED_RE.match(x[0]) and isinstance(x[1], int) and 0 <= x[1] < 2 ** 53 for x in slots):
+                if not isinstance(slots, list) or not 1 <= len(slots) <= FEED_SLOTS or not all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and FEED_RE.match(x[0]) and isinstance(x[1], int) and 0 <= x[1] < 2 ** 53 for x in slots):
                     return self._fail(400)
                 res = self._locked(lambda: (store.feed_read([tuple(x) for x in slots]),))
                 if res is None:
                     return
                 for r in res[0]:
                     r['p'] = [[seq, base64.b64encode(blob).decode()] for seq, blob in r['p']]
-                # всегда одного размера: место под FEED_SLOTS × FEED_PER полных пакетов
-                return self._send(200, self._padded({'r': res[0]}, FEED_SLOTS * FEED_PER))
+                # размер зависит только от числа лент в запросе: место под FEED_PER полных пакетов на каждую
+                return self._send(200, self._padded({'r': res[0]}, len(slots) * FEED_PER))
             if op == '/dir/get':
                 t = d.get('t')
                 if not isinstance(t, str) or not TAG_RE.match(t):

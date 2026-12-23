@@ -1,6 +1,6 @@
 // runa: интерфейс чатов и групп. Логика и криптография — в chat-core.js, здесь только экран и ритм опроса.
-import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=71';   // версия в адресе: см. sw.js
-import { prepareFile, sniff } from './media.js?v=71';
+import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=74';   // версия в адресе: см. sw.js
+import { prepareFile, sniff } from './media.js?v=74';
 import { PACK } from '../stickers/pack.js';
 
 const SLOT_MS = 1500;   // ровный ритм: одна запись и один опрос раз в ~1,5 с, независимо от того, пишешь ли ты
@@ -87,7 +87,7 @@ export function mountChat(app, mailboxUrl) {
     } catch {}
   }
   const sessBc = typeof BroadcastChannel === 'function' ? new BroadcastChannel('runa-session') : null;
-  const sessKind = x => typeof x === 'string' && x.length >= 1600 && x.length <= 12000 && /^UgE[BC][A-Za-z0-9_-]+$/.test(x) ? (x[3] === 'B' ? 'offer' : 'answer') : null;
+  const sessKind = x => typeof x === 'string' && x.length >= 1600 && x.length <= 12000 && /^Ug[EI][BC][A-Za-z0-9_-]+$/.test(x) ? (x[3] === 'B' ? 'offer' : 'answer') : null;
   function openSession(q) {
     const u = './session.html#' + new URLSearchParams(q).toString();
     let w = null; try { w = window.open(u, 'runa-session'); } catch {}
@@ -126,6 +126,7 @@ export function mountChat(app, mailboxUrl) {
       if (e === 'message' && a === openId) { if (seeing()) core.markRead(a); renderConv(); renderList(); return; }
       if (e === 'progress') { if (a === openId) updateProgress(); return; }
       if (e === 'file') return;
+      if (e === 'trimmed') { if (!fullSaid) { fullSaid = true; toast('память браузера заполнена: самые старые сообщения самого большого чата удалены, чтобы приходили новые.', 8000); setTimeout(() => { fullSaid = false; }, 60e3); } if (openId === a) renderConv(); return; }
       if (e === 'full') { if (!fullSaid) { fullSaid = true; toast('память браузера заполнена: файлы не докачиваются. удали старые чаты.', 6000); setTimeout(() => { fullSaid = false; }, 60e3); } return; }
       refresh();
     },
@@ -136,7 +137,7 @@ export function mountChat(app, mailboxUrl) {
   // воркер не загрузился — всё ожидающее переходит на обычный таймер: ритм не встаёт
   const waits = new Map();
   let ticker = null;
-  try { ticker = new Worker('./js/beat.js?v=71'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
+  try { ticker = new Worker('./js/beat.js?v=74'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
   function later(id, f, ms) {
     if (!ticker) return setTimeout(f, ms);
     waits.set(id, f); ticker.postMessage({ id, ms });
@@ -171,15 +172,28 @@ export function mountChat(app, mailboxUrl) {
   }
 
   // Запасная блокировка: ведущая вкладка раз в 2 с отмечается в localStorage. Остальные ждут, пока отметка не устареет (6 с).
-  const LEAD_KEY = 'runa_leader_v1', me = Math.random().toString(36).slice(2);
+  const LEAD_KEY = 'runa_leader_v1', me = [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join('');
   const readLead = () => { try { return JSON.parse(localStorage.getItem(LEAD_KEY) || 'null'); } catch { return null; } };
   const beat = () => { if (stopped) return; try { localStorage.setItem(LEAD_KEY, JSON.stringify({ id: me, ts: Date.now() })); } catch {} };
+  const foreign = () => { const v = readLead(); return !!v && v.id !== me && Date.now() - v.ts < 6000; };
+  // Две вкладки, открытые разом (браузер восстановил сеанс), обе увидели бы место свободным и повели бы рэтчет вдвоём, а это ломает
+  // переписку. Поэтому заняв место, ждём случайную паузу и проверяем, что отметка всё ещё наша; увидели чужую позже — уступаем.
   function leadByHeartbeat(begin) {
-    const v = readLead();
-    if (v && v.id !== me && Date.now() - v.ts < 6000) { renderList(); setTimeout(() => { if (!stopped) leadByHeartbeat(begin); }, 3000); return; }
-    beat(); const again = () => { beat(); if (!stopped) beatTimer = later('lead', again, 2000); }; beatTimer = later('lead', again, 2000);
-    addEventListener('pagehide', () => { const x = readLead(); if (x && x.id === me) try { localStorage.removeItem(LEAD_KEY); } catch {} });
-    begin();
+    const later1 = () => setTimeout(() => { if (!stopped) leadByHeartbeat(begin); }, 3000);
+    if (foreign()) { renderList(); later1(); return; }
+    beat();
+    setTimeout(() => {
+      if (stopped) return;
+      if (foreign()) { renderList(); later1(); return; }
+      const again = () => {
+        if (stopped) return;
+        if (foreign()) { location.reload(); return; }         // место заняла другая вкладка: начинаем заново уже как вторая
+        beat(); beatTimer = later('lead', again, 2000);
+      };
+      again();
+      addEventListener('pagehide', () => { const x = readLead(); if (x && x.id === me) try { localStorage.removeItem(LEAD_KEY); } catch {} });
+      begin();
+    }, 250 + (crypto.getRandomValues(new Uint8Array(1))[0] * 3));
   }
 
 
@@ -278,7 +292,7 @@ export function mountChat(app, mailboxUrl) {
     const i = core.feeds.info(id); if (!i) return;
     ourSheet = true;
     const rows = [];
-    if (i.pub && i.tag) rows.push(sheetRow('<path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/>', 'ссылка и qr', '@' + i.tag + (i.review ? ' · название ждёт проверки, по тегу находится' : ''), () => qrSheet('@' + i.tag, 'по ссылке откроют канал и смогут подписаться.', link('c', i.tag))));
+    if (i.pub && i.tag) rows.push(sheetRow('<path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/>', 'ссылка и qr', '@' + i.tag + (i.review ? ' · название ждёт проверки, по тегу находится' : ''), () => qrSheet('@' + i.tag, 'по ссылке откроют канал и смогут подписаться.', link('c', i.tag + (core.feeds.pin(id) ? '.' + core.feeds.pin(id) : '')))));
     if (i.pub && i.owner) rows.push(sheetRow('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>', 'добавить админа', 'из твоих контактов', () => grantSheet(id)));
     if (!i.pub && !i.wait && (i.owner || i.can('inv'))) rows.push(sheetRow('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.4-5 5.5-5s5.5 2 5.5 5"/><path d="M16 6a3 3 0 0 1 0 5.5"/><path d="M20.5 19c0-2.4-1-4-2.8-4.7"/>', 'позвать из контактов', 'приглашение придёт им в «заявки»', () => pickInvite(id)));
     if (!i.pub && !i.wait && (i.owner || i.can('inv'))) rows.push(sheetRow('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-3.6 2.9-6 6.5-6"/><path d="M18.5 14v6M15.5 17h6"/>', 'пригласить', 'одноразовая ссылка с пометкой «для кого»', () => inviteFlow(id)));
@@ -305,9 +319,10 @@ export function mountChat(app, mailboxUrl) {
     go.onclick = async () => { go.disabled = true; try { const id = await core.feeds.join(code, nm.value); app.closeSheet(); app.goChats(); openConv(id); toast('записка ушла владельцу. как только он выйдет в сеть, тебя впустят.', 5000); } catch (e) { toast(e.name === 'NetError' ? 'нет связи. попробуй ещё раз.' : e.message); go.disabled = false; } };
     app.sheet(h('h3', {}, (v.t === 'g' ? 'группа «' : 'канал «') + (v.n || '') + '»'), h('p', { class: 'muted-note', style: 'text-align:left' }, 'тебя здесь увидят под этим именем. твой основной профиль никто не узнает.'), nm, h('div', { class: 'row-actions' }, go, h('button', { class: 'btn block', type: 'button', onclick: () => app.closeSheet() }, 'отмена')));
   }
-  async function channelLink(tag) {
+  async function channelLink(tag, pin) {
     try {
       const cd = await core.feeds.byTag(tag); if (!cd) return toast('такого канала нет');
+      if (pin && core.feeds.cardPin(cd) !== pin) return toast('под этим тегом на сервере другой канал, не тот, что в ссылке: ссылка старая или канал подменили. не подписывайся, спроси новую ссылку у автора.', 9000);
       app.sheet(h('div', { class: 'prof-sheet' }, h('span', { class: 'ava feed' }, svg(SVG_CH)), h('h3', {}, cd.n), h('p', { class: 'muted-note' }, '@' + cd.t)), cd.a ? h('p', { class: 'about-line' }, cd.a) : null,
         h('button', { class: 'btn primary block', type: 'button', onclick: () => { let id; try { id = core.feeds.subscribe(cd); } catch (e) { return toast(e.message); } app.closeSheet(); app.goChats(); openConv(id); } }, 'подписаться'),
         h('button', { class: 'btn block', type: 'button', style: 'margin-top:8px', onclick: () => app.closeSheet() }, 'отмена'));
@@ -315,11 +330,17 @@ export function mountChat(app, mailboxUrl) {
   }
   // поиск каналов: по началу названия или тегу, с паузой после набора
   let findT = 0, findQ = '', found = [];
-  function findChannels(q) {
+  // Поле поиска общее, и в него пишут имена людей и куски переписки. Поэтому сам собой на сервер уходит только запрос с «@» (так
+  // ищут тег); остальное — лишь когда человек нажал «искать среди каналов». До выпуска 72 серверу уходила каждая набранная строка.
+  function findChannels(q, asked) {
     clearTimeout(findT);
-    if (q.length < 2) { found = []; findQ = ''; return; }
-    if (q === findQ) return;
-    findT = setTimeout(async () => { try { found = await core.feeds.find(q); findQ = q; renderList(); } catch { found = []; } }, 450);
+    if (q !== findQ) { found = []; }
+    if (q.length < 2 || q === findQ || !(asked || q.startsWith('@'))) return;
+    findT = setTimeout(async () => { try { const r = await core.feeds.find(q); found = r; findQ = q; renderList(); } catch { found = []; if (asked) toast('нет связи'); } }, asked ? 0 : 450);
+  }
+  function findRow(q) {
+    const b = h('button', { class: 'req-banner', type: 'button' }, svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>'), h('span', {}, `искать «${q}» среди каналов`), h('span', { class: 'chev', 'aria-hidden': 'true' }));
+    b.onclick = () => findChannels(q, true); return b;
   }
   function foundRows() {
     return found.filter(cd => !isFeed('f' + cd.f)).map(cd => { const b = h('button', { class: 'chat-row', type: 'button' }, h('span', { class: 'ava feed', 'aria-hidden': 'true' }, svg(SVG_CH)), h('span', { class: 'cr-main' }, h('span', { class: 'cr-top' }, h('span', { class: 'cr-name' }, cd.n), h('span', { class: 'cr-time' }, '@' + cd.t)), h('span', { class: 'cr-bot' }, h('span', { class: 'cr-last' }, cd.a || 'публичный канал')))); b.onclick = () => { const id = core.feeds.subscribe(cd); openConv(id); toast('подписка оформлена'); }; return b; });
@@ -372,7 +393,7 @@ export function mountChat(app, mailboxUrl) {
     app.sheet(h('div', { class: 'prof-sheet' }, knockAva(k), h('h3', {}, k.nm || 'без имени'), k.tag ? h('p', { class: 'muted-note' }, `пишет по твоему тегу @${k.tag}`) : null),
       k.ab ? h('p', { class: 'about-line' }, k.ab) : h('p', { class: 'muted-note' }, '«о себе» не заполнено'),
       h('p', { class: 'muted-note', style: 'text-align:left' }, 'отпечаток ключа: ', h('span', { class: 'mono' }, fingerprint(unb64(k.b)))),
-      h('p', { class: 'muted-note', style: 'text-align:left' }, 'имя и «о себе» он написал сам — это не проверено. сверь отпечаток с ним другим путём, если важно, кто это.'),
+      h('p', { class: 'muted-note', style: 'text-align:left' }, (k.ok ? 'заявку писал владелец этого ключа. ' : 'у него старая версия руны: не доказано даже то, что ключ его. ') + 'имя и «о себе» он написал сам — это не проверено. сверь отпечаток с ним другим путём, если важно, кто это.'),
       h('button', { class: 'btn block', type: 'button', onclick: () => app.closeSheet() }, 'закрыть'));
   }
   function knockCards() {
@@ -384,7 +405,7 @@ export function mountChat(app, mailboxUrl) {
       ban.onclick = async () => { if (await askConfirm('заблокировать?', 'его заявки и сообщения больше не будут приходить. он об этом не узнает.', 'заблокировать')) core.declineKnock(k.b, true); };
       who.onclick = () => knockProfile(k);
       kids.push(h('div', { class: 'card req knock' }, h('div', { class: 'kn-head' }, knockAva(k), h('span', { class: 'kn-who' }, h('b', {}, k.nm || 'без имени'), h('small', {}, (k.tag ? `по тегу @${k.tag} · ` : '') + when(k.ts)))),
-        k.ab ? h('p', { class: 'muted-note kn-about' }, k.ab) : null, h('p', { class: 'kn-msg' }, k.x), h('div', { class: 'req-acts' }, yes, no, ban, who)));
+        k.ab ? h('p', { class: 'muted-note kn-about' }, k.ab) : null, h('p', { class: 'kn-msg' }, k.x), k.ok ? null : h('p', { class: 'muted-note' }, 'ключ отправителя не подтверждён: у него старая версия руны или это подделка.'), h('div', { class: 'req-acts' }, yes, no, ban, who)));
     }
     const sent = core.sentKnocks();
     if (sent.length) kids.push(h('p', { class: 'sec-title' }, 'ты постучался'), h('div', { class: 'rows' }, sent.map(x => {
@@ -446,7 +467,7 @@ export function mountChat(app, mailboxUrl) {
         : recent ? all.filter(it => it.kind === 'fc' || it.kind === 'fg').sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 8) : itemsOf(all);
       const tq = core.normTag(q);
       if (q.startsWith('@') && !core.tagErr(tq)) { const b = h('button', { class: 'req-banner', type: 'button' }, svg('<path d="M4 12h16M14 6l6 6-6 6"/>'), h('span', {}, `написать @${tq}`), h('span', { class: 'chev', 'aria-hidden': 'true' })); b.onclick = () => knockSheet(tq); kids.push(b); }
-      if (q && !pool.length && !found.length) kids.push(h('p', { class: 'note-s', style: 'text-align:center;margin-top:24px' }, 'ничего не нашлось'));
+      if (q && !pool.length && !(q === findQ && found.length)) kids.push(h('p', { class: 'note-s', style: 'text-align:center;margin-top:24px' }, 'в твоих чатах ничего не нашлось'));
       const rows = [];
       if (recent) {
         kids.push(h('p', { class: 'note-s search-hint' }, 'ищи по имени, по @тегу человека или канала, по названию канала'));
@@ -477,7 +498,12 @@ export function mountChat(app, mailboxUrl) {
         row.onclick = () => { if (row._held && Date.now() - row._held < 700) return; openConv(it.id); };
         rowMenu(row, it); rows.push(row);
       }
-      if (q) { findChannels(q); const fr = foundRows(); if (fr.length) { rows.push(h('p', { class: 'sec-title' }, 'каналы')); rows.push(...fr); } }
+      if (q) {
+        findChannels(q); const fr = q === findQ ? foundRows() : [];
+        if (fr.length) { rows.push(h('p', { class: 'sec-title' }, 'каналы')); rows.push(...fr); }
+        else if (q === findQ) rows.push(h('p', { class: 'note-s', style: 'text-align:center' }, 'среди каналов ничего не нашлось'));
+        else if (q.length > 1 && !q.startsWith('@')) rows.push(findRow(q));
+      }
       if (rows.length) kids.push(h('div', { class: 'chat-list' }, rows));
       else if (recent) { /* подсказка уже стоит */ }
       else if (!q && folder === 'all' && !all.length) {
@@ -552,7 +578,7 @@ export function mountChat(app, mailboxUrl) {
       all.length ? h('div', { class: 'chk-list' }, boxes.map(b => b.row)) : h('p', { class: 'note-s' }, 'чатов пока нет'), h('div', { class: 'row-actions' }, go, del, h('button', { class: 'btn block', type: 'button', onclick: () => app.closeSheet() }, 'отмена')));
     setTimeout(() => nm.focus(), 80);
   }
-  function knockSheet(prefill) {
+  function knockSheet(prefill, pin) {
     if (busyLeader()) return;
     const tag = h('input', { type: 'text', placeholder: '@тег', 'aria-label': 'тег', maxlength: '25', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' }); tag.value = prefill ? '@' + core.normTag(prefill) : '';
     const msg = h('textarea', { rows: '3', maxlength: '300', placeholder: 'первое сообщение: кто ты и зачем пишешь', 'aria-label': 'первое сообщение' });
@@ -565,7 +591,7 @@ export function mountChat(app, mailboxUrl) {
       if (core.tagErr(t)) { err.textContent = core.tagErr(t); err.hidden = false; return tag.focus(); }
       if (!x) return msg.focus();
       go.disabled = true; go.textContent = 'стучусь…';
-      try { await core.knock(t, x); app.closeSheet(); app.goChats(); pickFolder('req'); toast(`заявка уйдёт @${t} в общем потоке. ни «доставлено», ни «прочитано» не будет — пока он не примет.`, 6000); }
+      try { await core.knock(t, x, pin && t === core.normTag(prefill) ? pin : ''); app.closeSheet(); app.goChats(); pickFolder('req'); toast(`заявка уйдёт @${t} в общем потоке. ни «доставлено», ни «прочитано» не будет — пока он не примет.`, 6000); }
       catch (e) { err.textContent = e.name === 'NetError' ? 'нет связи с сервером. попробуй ещё раз.' : e.message; err.hidden = false; go.disabled = false; go.textContent = 'постучаться'; }
     };
     app.sheet(h('h3', {}, 'написать по тегу'), h('p', { class: 'muted-note', style: 'text-align:left' }, 'человек увидит твоё имя, «о себе» и это сообщение и сам решит, принять ли. до этого он о тебе ничего не узнает, а ты не узнаешь, прочитал ли он.'),
@@ -763,6 +789,7 @@ export function mountChat(app, mailboxUrl) {
     renderAside();
     const log = $('#convLog'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const ava = $('#convAva');
+    $('#convAttach').hidden = !!t.feed;                        // в лентах файлов нет: их нечем отправить
     if (t.feed) {
       const i = t.feed; $('#conv').classList.remove('blocked'); $('#unblockBtn').hidden = true;
       $('#convName').textContent = i.name; $('#convSub').textContent = feedSub(i);
@@ -1125,17 +1152,10 @@ export function mountChat(app, mailboxUrl) {
     }
     if (a.paused) a.play().catch(() => {}); else a.pause();
   }
-  // сохранить: на телефоне — в меню «поделиться» (там «сохранить в фото»), на компьютере — скачивание. Во вкладке руны не открываем
   async function saveFile(m) {
     const bytes = await core.getFile(m.f.i); if (!bytes) return toast('файла нет на этом устройстве');
     const k = sniff(bytes), name = cleanFileName(m.f.nm || '') || `runa-${new Date(m.ts).toISOString().slice(0, 10)}-${m.id.slice(0, 4)}.${k.ext}`;
-    if (matchMedia('(pointer:coarse)').matches && navigator.canShare) {
-      const file = new File([bytes], name, { type: k.group === 'image' || k.group === 'video' ? k.mime : 'application/octet-stream' });
-      try { if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-    }
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-    const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30e3);
+    await app.saveAs(bytes, name, k.group === 'image' || k.group === 'video' ? k.mime : 'application/octet-stream');
   }
   async function openViewer(m) {
     const v = await fileUrl(m.f.i); if (!v || !v.url) return saveFile(m);
@@ -1174,6 +1194,7 @@ export function mountChat(app, mailboxUrl) {
   }
   async function prepareSend(files, photo) {
     if (preparing || busyLeader() || !target(openId)) return;
+    if (target(openId).feed) return toast('в группах и каналах файлов нет. фото и файлы отправляются только в личных чатах.', 5000);
     const big = files.filter(f => f.size > FILE_MAX);
     if (big.length) toast('больше 50 мб не отправить: ' + big.map(f => f.name).join(', '), 5000);
     files = files.filter(f => f.size > 0 && f.size <= FILE_MAX).slice(0, 10);
@@ -1308,7 +1329,7 @@ export function mountChat(app, mailboxUrl) {
     inp.addEventListener('paste', e => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); prepareSend(fs, true); } });
     const conv = $('#conv'), dz = $('#dropZone'), isFiles = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
     let dragN = 0;
-    conv.addEventListener('dragenter', e => { if (!isFiles(e)) return; e.preventDefault(); dragN++; dz.hidden = false; });
+    conv.addEventListener('dragenter', e => { if (!isFiles(e)) return; e.preventDefault(); dragN++; dz.hidden = !!(target(openId) || {}).feed; });
     conv.addEventListener('dragover', e => { if (isFiles(e)) e.preventDefault(); });
     conv.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; dz.hidden = true; } });
     conv.addEventListener('drop', e => { if (!isFiles(e)) return; e.preventDefault(); dragN = 0; dz.hidden = true; const fs = [...e.dataTransfer.files]; if (fs.length && openId) prepareSend(fs, true); });
@@ -1330,7 +1351,7 @@ export function mountChat(app, mailboxUrl) {
     // «стереть всё» у собеседников: только ведущая вкладка — у остальных рэтчет мог устареть, а два пакета на одном ключе нельзя
     isLeader: () => leader, wipeEverywhere: ms => leader && core.state.enabled ? core.wipeEverywhere(ms) : Promise.resolve(null),
     invite, codeModal, codeFromLink, openPeer, renderPriv, foldersSheet, folderCount: () => core.ui().fold.length, knockSheet, createSheet, joinSheet, channelLink, setName: n => core.setName(n), name: () => core.state.name || '',
-    tag: () => core.state.tag ? { t: core.state.tag.t, days: core.state.tag.days, exp: core.state.tag.exp } : null, setTag: (t, d) => core.setTag(t, d), dropTag: () => core.dropTag(),
+    tag: () => core.state.tag ? { t: core.state.tag.t, days: core.state.tag.days, exp: core.state.tag.exp, pin: core.tagPin() } : null, setTag: (t, d) => core.setTag(t, d), dropTag: () => core.dropTag(),
     about: () => core.state.about || '', setAbout: t => core.setAbout(t),
     avatar: () => core.state.ava || null, setAvatar: a => core.setAvatar(a), tickEl,
     hasChat: b => !!core.state.ch[b],

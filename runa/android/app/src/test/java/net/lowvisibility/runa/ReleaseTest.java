@@ -59,6 +59,34 @@ public class ReleaseTest {
         try { Release.signed(keys(), bad.toString()); fail("подделанное описание прошло"); } catch (Exception e) { assertTrue(e.getMessage().contains("подпись")); }
     }
 
+    @Test public void downloadedOnce() throws Exception {
+        Release.Keys k = keys();
+        Release rel = Release.parse(k, read(WEB.resolve("release.json")));
+        Release have = new Release(rel.v - 1, rel.journal, rel.mh, rel.raw);
+        java.io.File user = Files.createTempDirectory("runa").toFile();
+        int[] n = new int[1];
+        Release.Getter site = url -> { n[0]++; return Files.readAllBytes(WEB.resolve(url.substring("http://x/".length()))); };
+        Release.Getter journal = url -> (rel.v + " " + rel.mh + "\n").getBytes(StandardCharsets.UTF_8);
+        assertEquals(rel.v, Release.check(site, journal, "http://x", user, k, have));
+        assertTrue(n[0] > 5);
+        n[0] = 0;
+        assertEquals(rel.v, Release.check(site, journal, "http://x", user, k, have));
+        assertEquals("уже скачанный выпуск качается ещё раз", 1, n[0]);
+        Files.write(user.toPath().resolve("releases/" + rel.v + "/app.html"), new byte[] { 1 });
+        assertEquals(rel.v, Release.check(site, journal, "http://x", user, k, have));
+        assertTrue("испорченный выпуск не скачан заново", n[0] > 5);
+        Release.wipe(user);
+    }
+
+    @Test public void torDeathIsNoticed() throws Exception {
+        int[] lost = new int[1];
+        Process p = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-version").start();
+        Tor.watch(p, () -> true, () -> lost[0]++).join(20000);
+        assertEquals(1, lost[0]);
+        Tor.watch(p, () -> false, () -> lost[0]++).join(20000);
+        assertEquals("нашу остановку приняли за падение", 1, lost[0]);
+    }
+
     @Test public void versions() {
         assertTrue(Release.newer("0.1.1", "0.1.0"));
         assertTrue(Release.newer("0.2", "0.1.9"));

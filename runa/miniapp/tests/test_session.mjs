@@ -154,5 +154,38 @@ console.log('=== 1. рэтчет: сообщения ходят в обе сто
   ok('текст и файл читаются как раньше', unpackPayload(packText('ё')).text === 'ё' && unpackPayload(packFile('a', 'b/c', Uint8Array.of(1, 2))).bytes.length === 2);
 }
 
+console.log('\n=== код безопасности: обязательство не даёт подобрать совпадение ===');
+{
+  const a0 = mod.indexOf('const sasCommit = '), b0 = mod.indexOf('// ---- маскировка трафика'), hx = u => Buffer.from(u).toString('hex');
+  const u32 = n => { const u = new Uint8Array(4); new DataView(u.buffer).setUint32(0, n); return u; };
+  const { SasGate, computeSAS, sasCommit } = new Function('te', 'cat', 'sha256', 'u32', 'randomBytes', 'hexu', mod.slice(a0, b0) + '\nreturn { SasGate, computeSAS, sasCommit };')(te, cat, sha256, u32, randomBytes, hx);
+  const fr = (k, v) => { const u = randomBytes(3250); u[0] = k; u.set(v, 1); return u; };
+  const side = (role, wire) => { const s0 = { out: null, bad: null }; s0.gate = new SasGate(role, u => wire(u), (rA, rB) => { s0.out = [rA, rB]; }, w => { s0.bad = w; }); return s0; };
+  const kA = randomBytes(1216), kB = randomBytes(1216), kM = randomBytes(1216), kM2 = randomBytes(1216);
+  const wire = [];
+  const link2 = () => { let A, B; A = side('A', u => { wire.push(u); B.gate.onFrame(u); }); B = side('B', u => { wire.push(u); A.gate.onFrame(u); }); return [A, B]; };
+  const [A, B] = link2(); A.gate.start();
+  ok('кадры проверки тоже ровно 3250 Б: по размеру не видно ни начала сессии, ни того, кто её начал', wire.length === 3 && wire.every(u => u.length === 3250), wire.map(u => u.length).join(','));
+  const sas = (role, me, peer, o) => computeSAS(role, me, peer, 'aa', 'bb', ...o), sA = sas('A', kA, kB, A.out), sB = computeSAS('B', kB, kA, 'bb', 'aa', ...B.out);
+  ok('честный обмен: код одинаковый, 12 цифр', sA === sB && /^\d{4}-\d{4}-\d{4}$/.test(sA), sA);
+  ok('каждый раз новый, даже с теми же ключами', (() => { const [C, D] = link2(); C.gate.start(); return !!D.out && sas('A', kA, kB, C.out) !== sA; })());
+  // посредник ведёт два обмена: с аней (он «Б») и с борей (он «А»). Своё число ане он обязан отдать до того, как увидит её
+  let fromA = []; const vA = side('A', u => fromA.push(u)); vA.gate.start();
+  let fromB = []; const vB = side('B', u => fromB.push(u));
+  const m1 = randomBytes(32), m2 = randomBytes(32);
+  vA.gate.onFrame(fr(0xc2, m1)); vB.gate.onFrame(fr(0xc1, sasCommit(m2)));
+  const codeA = sas('A', kA, kM, vA.out);                     // код ани уже решён; теперь посреднику нужно число, от которого у бори будет такой же
+  let forged = null; for (let i = 0; i < 2000 && !forged; i++) { const t = randomBytes(32); if (computeSAS('B', kB, kM2, 'bb', 'cc', t, fromB[0].slice(1, 33)).slice(0, 2) === codeA.slice(0, 2)) forged = t; }
+  ok('подобрать подходящее число легко (тут — под две цифры)', !!forged);
+  vB.gate.onFrame(fr(0xc3, forged));
+  ok('но показать его вместо обещанного нельзя: обмен обрывается', vB.bad === 'commit' && vB.out === null);
+  const wrong = side('A', () => {}); wrong.gate.start(); wrong.gate.onFrame(fr(0xc3, m1));
+  ok('чужой порядок сообщений — отказ', wrong.bad === 'order' && wrong.out === null);
+  const cut = side('B', () => {}); cut.gate.onFrame(new Uint8Array(3250));
+  ok('кадр старой версии вместо обязательства — отказ', cut.bad === 'order');
+  const short = side('B', () => {}); short.gate.onFrame(cat(Uint8Array.of(0xc1), sasCommit(m1)));
+  ok('короткий кадр проверки (33 Б) — отказ', short.bad === 'order' && short.out === null);
+}
+
 console.log('\n' + (fails ? 'ЕСТЬ ПРОБЛЕМЫ ✗ (' + fails + ')' : 'ВСЁ ВЕРНО ✓'));
 process.exit(fails ? 1 : 0);

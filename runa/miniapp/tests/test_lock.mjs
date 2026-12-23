@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const html = fs.readFileSync(new URL('../app.html', import.meta.url), 'utf8');
 const mod = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 const s = mod.indexOf('const KDF_ITER = 600000;');
-const e = mod.indexOf('\n}', mod.indexOf('function rewriteVault()')) + 2;
+const e = mod.indexOf('\n', mod.indexOf('const saveContacts = '));
 if (s < 0 || e < s) throw new Error('не выделил блок сейфа');
 const code = mod.slice(s, e);
 
@@ -28,7 +28,13 @@ const unb64 = s => new Uint8Array(Buffer.from(s, 'base64'));
 const NONCE = 12;
 // простейший localStorage
 const store = new Map();
-const localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k), clear: () => store.clear(), key: i => [...store.keys()][i], get length() { return store.size; } };
+const quota = { max: Infinity, failOn: null };               // предел памяти и «сбой записи» на заданном имени
+const localStorage = { getItem: k => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => {
+    let n = k.length + String(v).length; for (const [a, b] of store) if (a !== k) n += a.length + b.length;
+    if (n > quota.max || quota.failOn === k) throw new DOMException('нет места', 'QuotaExceededError');
+    store.set(k, String(v));
+  }, removeItem: k => store.delete(k), clear: () => store.clear(), key: i => [...store.keys()][i], get length() { return store.size; } };
 const loadJSON = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } };
 const saveJSON = (k, o) => { try { localStorage.setItem(k, JSON.stringify(o)); return true; } catch { return false; } };   // как в app.html
 const LS = { id: 'id', contacts: 'c', sessions: 's', lock: 'lock' };
@@ -46,10 +52,18 @@ const scrypt = async (p, salt, logN, bytes) => { calls++; if (failAt === logN ||
 const lockKdf = makeLockKdf({ pbkdf2, scrypt, hkdf, sha256 });
 const hex = u => Buffer.from(u).toString('hex');
 const cat = (...a) => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
-const makeV = id => new Function('te', 'td', 'randomBytes', 'b64', 'unb64', 'NONCE', 'chacha20poly1305', 'crypto', 'loadJSON', 'saveJSON', 'LS', 'identity', 'contacts', 'sessions', 'localStorage', 'pbkdf2', 'lockKdf', 'SCRYPT_LOG_N', 'SCRYPT_LOG_N_LOW', 'hkdf', 'hmac', 'sha256', 'hex', 'cat',
-  code + '\nreturn { deriveVaultKey, secSave, secLoad, rewriteVault, readVaultExtras, writeVaultExtras, isLocked, newLock, unlockWith, upgradeLock, lockKeys, unwrapKey, sameBytes, padTo, histName, physKey, migrateHistNames, vaultExtraKeys, sealBlob, openBlob, mediaKey, setKey: k => { vaultKey = k; }, getKey: () => vaultKey };')
-  (te, td, randomBytes, b64, unb64, NONCE, chacha20poly1305, crypto.webcrypto, loadJSON, saveJSON, LS, id, contacts, sessions, localStorage, pbkdf2, lockKdf, N_TEST, N_TEST_LOW, hkdf, hmac, sha256, hex, cat);
+const makeV = id => new Function('te', 'td', 'randomBytes', 'b64', 'unb64', 'NONCE', 'chacha20poly1305', 'crypto', 'loadJSON', 'saveJSON', 'LS', 'identity', 'contacts', 'sessions', 'localStorage', 'pbkdf2', 'lockKdf', 'SCRYPT_LOG_N', 'SCRYPT_LOG_N_LOW', 'hkdf', 'hmac', 'sha256', 'hex', 'cat', 'LOCKX', 'location', 'env',
+  'let talk = env.talk, storeFrozen = false;\n' + code + '\nreturn { deriveVaultKey, secSave, secLoad, swapVault, staleLock, frozen: () => storeFrozen, isLocked, newLock, unlockWith, upgradeLock, lockKeys, unwrapKey, sameBytes, padTo, histName, physKey, migrateHistNames, vaultExtraKeys, sealBlob, openBlob, mediaKey, setKey: k => { vaultKey = k; }, getKey: () => vaultKey };')
+  (te, td, randomBytes, b64, unb64, NONCE, chacha20poly1305, crypto.webcrypto, loadJSON, saveJSON, LS, id, contacts, sessions, localStorage, pbkdf2, lockKdf, N_TEST, N_TEST_LOW, hkdf, hmac, sha256, hex, cat, 'runa_lockx_v1', { reload: () => { env.reloads++; } }, env);
+const env = { reloads: 0, stops: 0, talk: { stop: () => { env.stops++; } } };
 const V = makeV(identity);
+// личность и контакты под текущим ключом (или открыто)
+const rewriteVault = () => {
+  V.secSave(LS.id, { xPriv: b64(identity.xPriv), xPub: b64(identity.xPub), kemEk: b64(identity.kemEk), kemDk: b64(identity.kemDk) });
+  V.secSave(LS.contacts, contacts);
+};
+const readVaultExtras = () => V.vaultExtraKeys().map(k => [k, V.secLoad(k, null)]);
+const writeVaultExtras = list => { for (const [k, v] of list) if (v != null) V.secSave(k, v); };
 
 let fails = 0;
 const ok = (n, c, x = '') => { console.log((c ? '  ok   ' : '  FAIL ') + n + (x ? ' — ' + x : '')); if (!c) fails++; };
@@ -68,7 +82,7 @@ const t0 = Date.now();
 const key = await V.deriveVaultKey('очень секретный пароль', salt);
 const dt = Date.now() - t0;
 V.setKey(key); saveJSON(LS.lock, { v: 1, salt });
-V.rewriteVault();
+rewriteVault();
 ok('ключ выведен (600k итераций)', key.length === 32, dt + ' мс');
 ok('замок стоит', V.isLocked() === true);
 const rawId = JSON.parse(localStorage.getItem(LS.id));
@@ -91,20 +105,20 @@ ok('без ключа ничего не достать', V.secLoad(LS.id, null) 
 console.log('\n=== 5. снимаем пароль ===');
 V.setKey(key);
 ok('снова читается верным ключом', V.secLoad(LS.id, null).xPriv === b64(identity.xPriv));
-V.setKey(null); localStorage.removeItem(LS.lock); V.rewriteVault();
+V.setKey(null); localStorage.removeItem(LS.lock); rewriteVault();
 ok('замок снят', V.isLocked() === false);
 ok('данные снова в открытом виде и целы', JSON.parse(localStorage.getItem(LS.id)).xPriv === b64(identity.xPriv));
 
 console.log('\n=== 6. чаты и история тоже под паролем ===');
 V.setKey(null);
 V.secSave('runa_chats_v1', { inbox: { r: 'СЕКРЕТНЫЙТОКЕН' } }); V.secSave('runa_hist_v1:abc', [{ x: 'тайный текст' }]);
-let extra = V.readVaultExtras();
-V.setKey(key); saveJSON(LS.lock, { v: 1, salt }); V.rewriteVault(); V.writeVaultExtras(extra);
+let extra = readVaultExtras();
+V.setKey(key); saveJSON(LS.lock, { v: 1, salt }); rewriteVault(); writeVaultExtras(extra);
 ok('чаты зашифрованы', JSON.parse(localStorage.getItem('runa_chats_v1')).e === 1 && !localStorage.getItem('runa_chats_v1').includes('СЕКРЕТНЫЙТОКЕН'));
 ok('история зашифрована', JSON.parse(localStorage.getItem('runa_hist_v1:abc')).e === 1 && !localStorage.getItem('runa_hist_v1:abc').includes('тайный'));
 ok('с паролем читается', V.secLoad('runa_hist_v1:abc', null)[0].x === 'тайный текст');
-extra = V.readVaultExtras();
-V.setKey(null); localStorage.removeItem(LS.lock); V.rewriteVault(); V.writeVaultExtras(extra);
+extra = readVaultExtras();
+V.setKey(null); localStorage.removeItem(LS.lock); rewriteVault(); writeVaultExtras(extra);
 ok('при снятии пароля данные целы', V.secLoad('runa_chats_v1', null).inbox.r === 'СЕКРЕТНЫЙТОКЕН');
 
 console.log('\n=== 7. новый замок (v2): PBKDF2 → scrypt → запертый случайный ключ данных ===');
@@ -160,7 +174,7 @@ console.log('\n=== 9. старый замок (v1) переходит на но�
   const pass = 'старый пароль 27', duress = 'старая обманка', salt1 = b64(randomBytes(16)), ds = b64(randomBytes(16));
   const k1 = await V.deriveVaultKey(pass, salt1);
   const v1 = { v: 1, salt: salt1, d: { s: ds, h: b64(await V.deriveVaultKey(duress, ds)) } };
-  saveJSON(LS.lock, v1); V.setKey(k1); V.rewriteVault(); V.secSave('runa_hist_v1:x', [{ x: 'старое сообщение' }]); V.setKey(null);
+  saveJSON(LS.lock, v1); V.setKey(k1); rewriteVault(); V.secSave('runa_hist_v1:x', [{ x: 'старое сообщение' }]); V.setKey(null);
   const before = localStorage.getItem(LS.id);
   calls = 0;
   const r = await V.unlockWith(pass, v1, opens);
@@ -291,6 +305,40 @@ console.log('\n=== 16. файлы в базе: дополнение, стары�
 
 console.log('\n=== 12. размеры по умолчанию ===');
 ok('scrypt на вход: 2^17 (128 МБ), запасной — 2^15', SCRYPT_LOG_N === 17 && SCRYPT_LOG_N_LOW === 15 && LOCK_ITER === 600000);
+
+console.log('\n=== 17. пароль ставится и снимается целиком или никак ===');
+{
+  store.clear(); V.setKey(null); quota.max = Infinity; quota.failOn = null;
+  rewriteVault(); V.secSave('runa_chats_v1', { тайна: 'чаты' }); for (let i = 0; i < 6; i++) V.secSave('runa_hist_v2:' + i, [{ x: 'письмо ' + i + ' ' + 'ы'.repeat(4000) }]);
+  const before = new Map(store), same = m => m.size === store.size && [...m].every(([k, v]) => store.get(k) === v), used = [...store].reduce((n, [k, v]) => n + k.length + v.length, 0);
+  const { key, meta } = await V.newLock('пароль из нескольких слов');
+  quota.max = used + 4000;                                    // свободно 4 тысячи знаков, а под паролем записи длиннее на десятки тысяч
+  let err = null; try { V.swapVault(key, meta); } catch (x) { err = x; }
+  ok('места мало — отказ с понятной причиной', !!err && err.full === true);
+  ok('и ни одна запись не тронута, замка нет', same(before) && V.getKey() === null && !V.isLocked());
+  quota.max = Infinity; quota.failOn = 'runa_hist_v2:4';      // сбой посередине
+  err = null; try { V.swapVault(key, meta); } catch (x) { err = x; }
+  quota.failOn = null;
+  ok('сбой посередине — всё вернулось назад', !!err && same(before) && V.getKey() === null);
+  V.swapVault(key, meta);
+  ok('пароль встал: открытых записей не осталось', [...store].every(([k, v]) => k === LS.lock || JSON.parse(v).e === 1), [...store.keys()].filter(k => k !== LS.lock && JSON.parse(store.get(k)).e !== 1).join(','));
+  ok('под паролем всё читается', V.secLoad('runa_chats_v1', null).тайна === 'чаты' && V.secLoad('runa_hist_v2:5', null)[0].x.startsWith('письмо 5'));
+  const r = await V.unlockWith('пароль из нескольких слов', JSON.parse(store.get(LS.lock)), opens); V.setKey(r && r.key);
+  ok('и открывается этим паролем', V.secLoad(LS.id, null).xPriv === b64(identity.xPriv));
+  store.set('runa_hist_v2:2', JSON.stringify({ e: 1, n: b64(randomBytes(12)), c: b64(randomBytes(300)) }));
+  err = null; try { V.swapVault(null, null); } catch (x) { err = x; }
+  ok('нечитаемая запись — пароль не снимаем, чтобы её не потерять', !!err && V.isLocked());
+  store.delete('runa_hist_v2:2'); V.swapVault(null, null);
+  ok('пароль снят, записи открыты и целы', !V.isLocked() && JSON.parse(store.get('runa_chats_v1')).тайна === 'чаты' && !store.has('runa_lockx_v1'));
+}
+
+console.log('\n=== 18. замок поставили в другой вкладке ===');
+{
+  store.clear(); V.setKey(null); env.reloads = env.stops = 0; rewriteVault();
+  ok('замок не менялся — пишем как обычно', V.staleLock() === false && env.reloads === 0);
+  saveJSON(LS.lock, { v: 2, w: {} });                         // другая вкладка поставила пароль, у этой ключа нет
+  ok('вкладка без ключа перестаёт писать и открывается заново', V.staleLock() === true && V.frozen() && env.reloads === 1 && env.stops === 1);
+}
 
 console.log('\n' + (fails ? 'ЕСТЬ ПРОБЛЕМЫ ✗ (' + fails + ')' : 'ВСЁ ВЕРНО ✓'));
 process.exit(fails ? 1 : 0);

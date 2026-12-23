@@ -1,16 +1,18 @@
 'use strict';
-// node runa/desktop/test_desktop.js — проверка выпуска, журнала, обновления и разбора мостов (нужен prepare.py: app-web/)
+// node runa/desktop/test_desktop.js — проверка выпуска, журнала, обновления и разбора мостов. Нужен prepare.py (app-web/, app-tor/)
+// или стенд с тестовым ключом: python tests/desk_fixture.py <папка>, затем RUNA_DESK=<папка>
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const verify = require('./verify');
 const update = require('./update');
-const { parseBridges, torrc, startOrder, stallOf } = require('./tor');
+const { Tor, parseBridges, torrc, torPath, startOrder, stallOf, freePorts } = require('./tor');
 const bridges = require('./bridges');
 const guard = require('./guard');
+const { cleanHeaders, plainAgent } = require('./headers');
 
-const WEB = path.join(__dirname, 'app-web');
+const BASE = process.env.RUNA_DESK || __dirname, WEB = path.join(BASE, 'app-web');
 let fails = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok  ', name), e => { fails++; console.log('  FAIL', name, '-', e.message); });
 
@@ -56,6 +58,14 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     assert(fs.existsSync(path.join(tmp, 'releases', String(rel.v), 'app.html')));
     assert.strictEqual(update.current(tmp, WEB, k).dir, path.join(WEB));
   });
+  await ok('уже скачанный выпуск второй раз не качается, испорченный — качается', async () => {
+    const older = Object.assign({}, rel, { v: rel.v - 1 }), urls = [], spy = u => { urls.push(u); return fetcher(site)(u); };
+    assert.strictEqual(await update.check(spy, tmp, k, older), rel.v);
+    assert.deepStrictEqual(urls, ['https://lowvisibility.net/release.json']);
+    fs.writeFileSync(path.join(tmp, 'releases', String(rel.v), 'app.html'), 'чужое');
+    assert.strictEqual(await update.check(spy, tmp, k, older), rel.v);
+    assert(urls.length > 5 && fs.readFileSync(path.join(tmp, 'releases', String(rel.v), 'app.html')).equals(fs.readFileSync(path.join(WEB, 'app.html'))));
+  });
   await ok('файл не сходится с подписью — не ставится', async () => {
     const bad = new Map(site); bad.set('https://lowvisibility.net/app.html', 'подмена');
     const older = Object.assign({}, rel, { v: rel.v - 1 });
@@ -72,6 +82,19 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     fs.writeFileSync(path.join(d, 'current.json'), JSON.stringify({ v: 999 }));
     fs.writeFileSync(path.join(d, 'releases', '999', 'release.json'), text);
     assert.strictEqual(update.current(d, WEB, k).dir, WEB);
+  });
+  await ok('файл скачанного выпуска поправили на диске — берётся встроенный', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'runa-desk-')), older = path.join(d, 'old');
+    fs.cpSync(WEB, older, { recursive: true });               // «встроенный» — тот же, но номером меньше: подменим разбор только для него
+    const real = verify.release;
+    const dir = path.join(d, 'releases', String(rel.v)); fs.mkdirSync(path.dirname(dir), { recursive: true }); fs.cpSync(WEB, dir, { recursive: true });
+    fs.writeFileSync(path.join(d, 'current.json'), JSON.stringify({ v: rel.v }));
+    const pick = () => { let i = 0; verify.release = (kk, t) => { const x = real(kk, t); return i++ === 0 ? Object.assign({}, x, { v: x.v - 1 }) : x; }; try { return update.current(d, older, k).dir; } finally { verify.release = real; } };
+    assert.strictEqual(pick(), dir, 'целый выпуск должен выбираться');
+    fs.appendFileSync(path.join(dir, 'js', 'chat-core.js'), '\n// лишнее');
+    assert.strictEqual(pick(), older, 'изменённый выпуск взят');
+    fs.appendFileSync(path.join(older, 'js', 'chat-core.js'), '\n// лишнее');
+    assert.throws(pick, /изменены/);
   });
   fs.rmSync(tmp, { recursive: true, force: true });
 
@@ -106,7 +129,7 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
       await ok('новая программа: версии сравниваются по числам', () => assert(update.newer('0.10.0', '0.9.9') && !update.newer('0.2.1', '0.2.1') && !update.newer('0.2.0', '0.2.1')));
     }
   }
-  const TOR = path.join(__dirname, 'app-tor');
+  const TOR = path.join(BASE, 'app-tor');
   await ok('tor: выходит вместе с приложением, слушает только 127.0.0.1', () => {
     const rc = torrc(TOR, 'D', 9100, 9101, 'direct', []);
     assert(rc.includes('__OwningControllerProcess ' + process.pid));
@@ -116,6 +139,36 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     for (const m of ['constructor', '__proto__', 'toString']) assert(!/UseBridges/.test(torrc(TOR, 'D', 1, 2, m, [])));
     assert(/UseBridges 1/.test(torrc(TOR, 'D', 1, 2, 'snowflake', [])));
   });
+  await ok('tor: пробел в пути (имя пользователя «Иван Петров») не обрывает запуск мостов', () => {
+    const d = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'runa tor ')), 'app-tor');
+    fs.mkdirSync(path.join(d, 'pt'), { recursive: true });
+    fs.copyFileSync(path.join(TOR, 'pt', 'pt_config.json'), path.join(d, 'pt', 'pt_config.json'));
+    const exec = torrc(d, 'D', 1, 2, 'snowflake', []).split('\n').filter(x => x.startsWith('ClientTransportPlugin'));
+    assert(exec.length === 2 && exec.every(x => x.split(' ').length === 4 && x.endsWith(path.join('pt', 'lyrebird.exe'))), exec.join(' | '));
+  });
+  await ok('tor: кириллица в пути — в настройке и аргументах tor только ascii, пути ведут куда надо', () => {
+    const dir = 'C:\\Users\\Мария Иванова\\AppData\\Local\\Programs\\runa\\resources\\tor', data = 'C:\\Users\\Мария Иванова\\AppData\\Roaming\\runa\\tor';
+    const d = torPath(dir, data);
+    assert(/^[\x20-\x7e]+$/.test(d) && path.win32.resolve(dir, d) === data, d);
+    assert.strictEqual(torPath('C:\\runa\\tor', 'C:\\data\\tor'), path.join('..', '..', 'data', 'tor'));
+    const rc = torrc(TOR, d, 1, 2, 'snowflake', []);
+    assert(/^[\x00-\x7f]*$/.test(rc), rc.split('\n').filter(x => /[^\x00-\x7f]/.test(x)).join(' | '));
+  });
+  if (fs.existsSync(path.join(TOR, 'tor.exe'))) {
+    await ok('tor: живой tor.exe с кириллицей в каталоге данных пишет журнал туда, а не в папку с кракозябрами', async () => {
+      const data = fs.mkdtempSync(path.join(os.tmpdir(), 'руна проверка '));
+      const [port, ctl] = await freePorts(2), d = torPath(TOR, data);
+      fs.writeFileSync(path.join(data, 'torrc'), torrc(TOR, d, port, ctl, 'direct', []));
+      const p = require('child_process').spawn(path.join(TOR, 'tor.exe'), ['-f', path.join(d, 'torrc')], { cwd: TOR, stdio: 'ignore', windowsHide: true });
+      try {
+        for (let i = 0; i < 40 && !fs.existsSync(path.join(data, 'tor.log')); i++) await new Promise(r => setTimeout(r, 250));
+        assert(fs.existsSync(path.join(data, 'tor.log')), 'журнала нет в ' + data);
+      } finally { p.kill(); await new Promise(r => setTimeout(r, 1000)); try { fs.rmSync(data, { recursive: true, force: true }); } catch {} }
+    });
+  }
+  await ok('tor: порты дорожек не повторяются', async () => {
+    for (let i = 0; i < 60; i++) { const p = await freePorts(34); assert.strictEqual(new Set(p).size, 34); }
+  });
   await ok('порядок: сначала тот, что сработал в прошлый раз, свежие мосты — до встроенных', () => {
     assert.deepStrictEqual(startOrder('auto', true, 'fresh'), ['fresh', 'direct', 'snowflake', 'obfs4', 'meek']);
     assert.deepStrictEqual(startOrder('auto', false, 'fresh'), ['direct', 'snowflake', 'obfs4', 'meek']);
@@ -124,6 +177,21 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     assert.deepStrictEqual(startOrder('auto', true, 'direct'), ['direct', 'fresh', 'snowflake', 'obfs4', 'meek']);
     assert.deepStrictEqual(startOrder('auto', true, null), ['direct', 'fresh', 'snowflake', 'obfs4', 'meek']);
     assert.deepStrictEqual(startOrder('auto', false, 'meek'), ['meek', 'direct', 'snowflake', 'obfs4']);
+  });
+  await ok('tor умер сам — руна узнаёт об этом, остановили мы — нет', () => {
+    const { EventEmitter } = require('events'), t = new Tor('d', 'd'), p = new EventEmitter(); let lost = 0;
+    p.kill = () => {}; t.onLost = () => lost++;
+    t.proc = p; t.port = 5; t.lanePorts = [6]; t.watch(p); p.emit('exit', 1);
+    assert(lost === 1 && t.port === 0 && t.proc === null && t.lanePorts.length === 0);
+    const q = new EventEmitter(); q.kill = () => {};
+    t.proc = q; t.port = 5; t.watch(q); t.stop(); q.emit('exit', 0);
+    assert(lost === 1 && t.port === 0);
+  });
+  await ok('в запросах нет языка и версии программы', () => {
+    const h = cleanHeaders(new Headers({ 'accept-language': 'ru-RU', 'user-agent': 'x runa/0.2.3 Electron/45', referer: 'r', 'sec-ch-ua': 'z', 'sec-fetch-mode': 'cors', 'x-runa-lane': '3', origin: 'runa://app', 'x-q-token': 't', 'content-type': 'application/json' }), 'https://s');
+    assert.deepStrictEqual([...h.keys()].sort(), ['accept-language', 'content-type', 'origin', 'x-q-token']);
+    assert(h.get('origin') === 'https://s' && h.get('accept-language') === 'en-US,en;q=0.5' && h.get('x-q-token') === 't');
+    assert.strictEqual(plainAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) runa/0.2.3 Chrome/150.0.0.0 Electron/45.8.2 Safari/537.36'), 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36');
   });
   await ok('напрямую ждём 20 с, мосты — 45 с', () => assert(stallOf('direct') === 20000 && stallOf('fresh') === 45000 && stallOf('meek') === 45000));
   await ok('свежие мосты: в настройку tor идут только они', () => {

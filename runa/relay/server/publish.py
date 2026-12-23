@@ -3,18 +3,23 @@
 
     python runa/relay/server/publish.py                 # проверить, подписать, выложить, сверить живой сайт
     python runa/relay/server/publish.py --dry           # только показать, что изменилось бы
+    python runa/relay/server/publish.py --config-ok ОТПЕЧАТОК   # turn-config.json на сервере поменял ты сам
 
 Что делает:
   1. проверяет CSP (хэши встроенных скриптов) и номер выпуска (?v=NN в страницах);
   2. заходит на сервер по SSH через Tor (RUNA_SSH_SOCKS, по умолчанию 127.0.0.1:9050; off — напрямую): ключ ~/.ssh/runa_pochta;
   3. сравнивает файлы сайта с /srv/runa/site и заливает изменённые;
-  4. забирает с сервера файлы, которые делает сам сервер (turn-config.json), и собирает полный набор выпуска;
+  4. забирает с сервера файлы, которые делает сам сервер (turn-config.json), и собирает полный набор выпуска. Файл с сервера уходит
+     под подпись автора, поэтому он обязан совпасть с тем, что уже подписан в живом выпуске; изменился — стоп, пока не подтвердишь;
   5. подписывает набор ключом автора (~/.runa-sign/release-key.pem) — ключ с компьютера не уходит;
   6. снимает бэкап /var/www/runa, кладёт release.json и запускает /srv/runa/deploy-site.sh;
   7. скачивает живой сайт и сверяет каждый файл с подписанным списком.
+Ключ сервера запоминается при первом входе (~/.runa-sign/known_hosts): сменился — стоп. Вход идёт через Tor, и без этого выходной
+узел мог бы выдать себя за сервер: забрать пароль и подсунуть под подпись свой turn-config.json.
 Секреты не печатаются. Amnezia, docker и сеть сервера не трогаются. Нужны пакеты paramiko и cryptography.
 """
 import argparse
+import base64
 import datetime
 import hashlib
 import json
@@ -51,18 +56,65 @@ def socks_sock(host, port, proxy):
     return s
 
 
+def host_keys_file():
+    return os.environ.get('RUNA_KNOWN_HOSTS') or os.path.join(os.path.dirname(release.KEY_DEFAULT), 'known_hosts')
+
+
+def ssh_fp(key):
+    return 'SHA256:' + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip('=')
+
+
+def trust_hosts(c, with_password):
+    """Ключ сервера: известный обязан совпасть, новый запоминаем и показываем. Паролем на незнакомый сервер не входим."""
+    import paramiko
+    path = host_keys_file()
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    if not os.path.exists(path):
+        open(path, 'a').close()
+
+    class FirstSeen(paramiko.MissingHostKeyPolicy):
+        def missing_host_key(self, client, hostname, key):
+            want, fp = os.environ.get('RUNA_SSH_FP'), ssh_fp(key)
+            if want and want != fp:
+                raise SystemExit('СТОП: ключ сервера %s — %s, а в RUNA_SSH_FP другой' % (hostname, fp))
+            if with_password and not want:
+                raise SystemExit('СТОП: сервер %s незнаком (%s), а вход по паролю отдал бы ему пароль. Сверь отпечаток в консоли хостера '
+                                 '(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) и задай его в RUNA_SSH_FP' % (hostname, fp))
+            print('новый сервер %s, ключ %s — запомнил. Сверь его в консоли хостера: ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub' % (hostname, fp))
+            client.get_host_keys().add(hostname, key.get_name(), key)
+            client.save_host_keys(path)
+
+    c.load_host_keys(path)
+    c.set_missing_host_key_policy(FirstSeen())
+
+
+def config_signed(live_release, data, keys):
+    """turn-config.json с сервера — тот самый, что уже подписан автором в живом выпуске? keys: [(ECDSA, ML-DSA)] открытые."""
+    for pub, pqpub in keys:
+        try:
+            man = release.check_signature(pub, live_release, pqpub)
+        except (SystemExit, Exception):
+            continue
+        return man.get('files', {}).get('turn-config.json') == hashlib.sha256(data).hexdigest()
+    return False
+
+
 def connect(host, user, key=None):
     import paramiko
     c = paramiko.SSHClient()
-    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     key = key or os.environ.get('RUNA_SSH_KEY') or os.path.join(os.path.expanduser('~'), '.ssh', 'runa_pochta')
     proxy = os.environ.get('RUNA_SSH_SOCKS', '127.0.0.1:9050')
     sock = socks_sock(host, 22, proxy) if proxy != 'off' else None
     auth = {'key_filename': key} if os.path.exists(key) else {'password': os.environ.get('RUNA_SSH_PASS')}
     if not auth.get('key_filename') and not auth.get('password'):
         raise SystemExit('нет ключа %s и не задан пароль в RUNA_SSH_PASS' % key)
-    c.connect(host, username=user, timeout=90, banner_timeout=90, auth_timeout=90, sock=sock,
-              allow_agent=False, look_for_keys=False, **auth)
+    trust_hosts(c, 'password' in auth)
+    try:
+        c.connect(host, username=user, timeout=90, banner_timeout=90, auth_timeout=90, sock=sock,
+                  allow_agent=False, look_for_keys=False, **auth)
+    except paramiko.BadHostKeyException as e:
+        raise SystemExit('СТОП: у сервера %s другой ключ (%s). Либо его переставили, либо соединение перехвачено. Переставлял сам — удали '
+                         'строку про него из %s' % (host, ssh_fp(e.key), host_keys_file()))
     return c
 
 
@@ -105,6 +157,7 @@ def main():
     ap.add_argument('--url', default='https://lowvisibility.net')
     ap.add_argument('--dry', action='store_true', help='ничего не менять на сервере')
     ap.add_argument('--site', default=SITE)
+    ap.add_argument('--config-ok', default='', metavar='ОТПЕЧАТОК', help='подтвердить изменившийся turn-config.json с сервера')
     a = ap.parse_args()
 
     bad = release.csp_problems(a.site)
@@ -149,6 +202,15 @@ def main():
             for f in sorted(SERVER_OWNED):
                 sftp.get('%s/%s' % (REMOTE_SRC, f), os.path.join(stage, f))
                 print('с сервера взят %s (%d байт)' % (f, os.path.getsize(os.path.join(stage, f))))
+            cfg = open(os.path.join(stage, 'turn-config.json'), 'rb').read()
+            _, live, _ = run(c, 'cat %s/release.json 2>/dev/null' % REMOTE_WWW)
+            keys = [(release.pub_b64(key), release.pq_pub_b64(pq))] + ([(release.pub_b64(prev[0]), release.pq_pub_b64(prev[1]))] if prev else [])
+            if not config_signed(live, cfg, keys):
+                fp = hashlib.sha256(cfg).hexdigest()[:16]
+                if a.config_ok != fp:
+                    raise SystemExit('СТОП: turn-config.json на сервере не тот, что подписан в живом выпуске. Подпишешь — люди пойдут по этим '
+                                     'адресам:\n%s\nЕсли поменял его ты сам, запусти с --config-ok %s' % (cfg.decode('utf-8', 'replace').strip()[:4000], fp))
+                print('turn-config.json новый, подтверждён: %s' % fp)
             if release.pub_b64(key) != release.embedded_pub(stage) or release.pq_pub_b64(pq) != release.embedded_pqpub(stage):
                 raise SystemExit('открытые ключи в sw.js не от ключей подписи')
             text = release.build_manifest(stage, version)
