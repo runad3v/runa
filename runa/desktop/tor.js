@@ -165,4 +165,6 @@ class Tor {
   stop() { if (this.proc) { try { this.proc.kill(); } catch {} this.proc = null; } this.port = 0; this.lanePorts = []; }
 }
 
-module.exports = { Tor, MODES, LANES, parseBridges, torrc, torPath, startOrder, stallOf, freePorts };
+const pause = fails => Math.min(60000 * 2 ** Math.min(fails, 4), 600000);
+
+module.exports = { Tor, MODES, LANES, parseBridges, torrc, torPath, startOrder, stallOf, freePorts, pause };

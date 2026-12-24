@@ -155,6 +155,53 @@ final class Release {
 
     interface Getter { byte[] get(String url) throws IOException; }
 
+    // Связь через Tor рвётся часто: скачанное остаётся в .part, и в следующий раз качается только недостающее
+    private static void fetchAll(Getter site, String siteBase, Release rel, File part) throws Exception {
+        java.util.Queue<Map.Entry<String, String>> left = new java.util.concurrent.ConcurrentLinkedQueue<>(rel.files.entrySet());
+        java.util.concurrent.atomic.AtomicReference<Exception> bad = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread[] crew = new Thread[6];
+        for (int i = 0; i < crew.length; i++) {
+            crew[i] = new Thread(() -> {
+                for (Map.Entry<String, String> e; bad.get() == null && (e = left.poll()) != null; ) try {
+                    File dst = new File(part, e.getKey());
+                    if (dst.isFile() && sha256Hex(Files.readAllBytes(dst.toPath())).equals(e.getValue())) continue;
+                    byte[] b = site.get(siteBase + "/" + e.getKey());
+                    if (!sha256Hex(b).equals(e.getValue())) throw new Exception(e.getKey() + " не сходится с подписанным списком");
+                    dst.getParentFile().mkdirs();
+                    try (FileOutputStream o = new FileOutputStream(dst)) { o.write(b); }
+                } catch (Exception x) { bad.compareAndSet(null, x); }
+            }, "release-" + i);
+            crew[i].start();
+        }
+        for (Thread t : crew) t.join();
+        if (bad.get() != null) throw bad.get();
+    }
+
+    interface Piece { byte[] get(long from, long to) throws Exception; }
+
+    // Большой файл — кусками, с места обрыва: связь хорошая — кусок растёт, рвётся — уменьшается, иначе на медленном мосту он не дойдёт никогда.
+    // Верим только sha256 целого файла из подписанного описания.
+    static void pull(Piece net, long size, String sha, File dst, long wait) throws Exception {
+        File part = new File(dst.getPath() + ".part");
+        dst.getParentFile().mkdirs();
+        if (part.length() > size) part.delete();
+        long piece = 1 << 20;
+        for (int fails = 0; part.length() < size; ) try {
+            long at = part.length(), to = Math.min(at + piece, size), t0 = System.currentTimeMillis();
+            byte[] b = net.get(at, to);
+            if (b.length != to - at) throw new IOException("обрыв");
+            try (FileOutputStream o = new FileOutputStream(part, true)) { o.write(b); }
+            fails = 0;
+            if (System.currentTimeMillis() - t0 < 10_000) piece = Math.min(piece * 2, 4 << 20);
+        } catch (Exception e) {
+            piece = Math.max(piece / 4, 1 << 18);
+            if (++fails >= 4) throw e;
+            Thread.sleep(wait * fails);
+        }
+        if (part.length() != size || !sha256Hex(Files.readAllBytes(part.toPath())).equals(sha)) { part.delete(); throw new IOException("скачанный файл не сходится с подписью"); }
+        if (!part.renameTo(dst)) throw new IOException("не переименовать " + dst.getName());
+    }
+
     static int check(Getter site, Getter journal, String siteBase, File userDir, Keys k, Release have) throws Exception {
         String text = new String(site.get(siteBase + "/release.json"), StandardCharsets.UTF_8);
         Release rel = parse(k, text);
@@ -163,15 +210,8 @@ final class Release {
         if (have.journal.isEmpty()) throw new Exception("у текущего выпуска нет журнала");
         listed(new String(journal.get(have.journal), StandardCharsets.UTF_8), rel);
         File root = new File(userDir, "releases"), part = new File(root, rel.v + ".part"), done = new File(root, String.valueOf(rel.v));
-        wipe(part);
-        for (Map.Entry<String, String> e : rel.files.entrySet()) {
-            if (!safeName(e.getKey())) throw new Exception("странное имя файла в выпуске");
-            byte[] b = site.get(siteBase + "/" + e.getKey());
-            if (!sha256Hex(b).equals(e.getValue())) throw new Exception(e.getKey() + " не сходится с подписанным списком");
-            File dst = new File(part, e.getKey());
-            dst.getParentFile().mkdirs();
-            try (FileOutputStream o = new FileOutputStream(dst)) { o.write(b); }
-        }
+        for (String f : rel.files.keySet()) if (!safeName(f)) throw new Exception("странное имя файла в выпуске");
+        fetchAll(site, siteBase, rel, part);
         try (FileOutputStream o = new FileOutputStream(new File(part, "release.json"))) { o.write(text.getBytes(StandardCharsets.UTF_8)); }
         wipe(done);
         if (!part.renameTo(done)) throw new Exception("не переименовать выпуск");

@@ -12,6 +12,7 @@ echo "--- верификация"; for t in kat fuzz interop; do run verificatio
 run research "$PY" group.py
 echo "--- сервер"; run . "$PY" runa/relay/mailbox/test_mailbox_server.py; run . "$PY" runa/relay/mailbox/test_audit_mailbox.py; run . bash runa/relay/server/test_deploy.sh; run . "$PY" runa/relay/server/test_release_key.py; run . "$PY" runa/relay/server/test_publish.py; run . "$PY" runa/relay/mix/test_mix_journal.py; run . "$PY" runa/relay/mix/test_mix_obb.py; run . bash runa/relay/mailbox/test_install.sh
 echo "--- windows"; DESK="$(mktemp -d)"; run . "$PY" tests/desk_fixture.py "$DESK"; export RUNA_DESK="$DESK"; run runa/desktop node test_desktop.js; run . "$PY" runa/desktop/test_remove.py; rm -rf "$DESK"
+EL=node_modules/electron/dist/electron.exe; [ -x "runa/desktop/$EL" ] && { run runa/desktop "./$EL" test_purge.js "$(cygpath -m "$(mktemp)")"; }
 echo "--- браузер"; for t in pwa session ui chat onion audit; do run . "$PY" "tests/e2e/test_$t.py"; done
 [ -f design/stickers/check.py ] && { echo "--- стикеры"; run . "$PY" design/stickers/check.py; }   # в открытой копии исходников этой папки нет
 echo "--- синтаксис"; for f in $(git ls-files '*.sh'); do bash -n "$f" || bad=$((bad+1)); done

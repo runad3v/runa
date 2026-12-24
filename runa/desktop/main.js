@@ -4,12 +4,13 @@
 const { app, BrowserWindow, Menu, Tray, Notification, protocol, net, session, ipcMain, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { Tor, LANES, parseBridges } = require('./tor');
+const { Tor, LANES, parseBridges, pause } = require('./tor');
 const guard = require('./guard');
 const { cleanHeaders, plainAgent } = require('./headers');
 const verify = require('./verify');
 const update = require('./update');
 const bridges = require('./bridges');
+const makePurge = require('./purge');
 
 const ORIGIN = 'runa://app';
 const SITE = 'https://lowvisibility.net';
@@ -42,7 +43,7 @@ app.on('session-created', s => {
 });
 Menu.setApplicationMenu(null);
 
-let onion = null, laneSes = [], tray = null, quitting = false, toldTray = false, exeReady = null, statusWin = null, mainWin = null, tor = null, keys = null, web = null, prefs = { bridges: 'auto', custom: '', shield: true };
+let onion = null, laneSes = [], tray = null, quitting = false, toldTray = false, exeReady = null, statusWin = null, mainWin = null, tor = null, purge = null, keys = null, web = null, prefs = { bridges: 'auto', custom: '', shield: true };
 const prefsFile = () => path.join(app.getPath('userData'), 'desktop.json');
 const loadPrefs = () => {
   try { prefs = Object.assign(prefs, JSON.parse(fs.readFileSync(prefsFile(), 'utf8'))); } catch {}
@@ -102,10 +103,18 @@ async function relay(req, url, lane) {
   return new Response(r.status === 204 || req.method === 'HEAD' ? null : await r.arrayBuffer(), { status: r.status, headers: out });
 }
 
+async function wipeStep(req) {
+  const step = req.method === 'POST' ? await req.text() : '';
+  if (step === 'start') purge.mark(); else if (step === 'finish') await purge.run(); else return new Response('нет', { status: 400 });
+  return new Response(null, { status: 204 });
+}
+
 function routes() {
-  protocol.handle('runa', req => {
+  protocol.handle('runa', async req => {
     const u = new URL(req.url);
     if (u.host !== 'app') return new Response('нет', { status: 404 });
+    if (u.pathname === '/_native/wipe') return wipeStep(req);
+    if (/^\/(app\.html)?$/.test(u.pathname) && purge.pending()) await purge.run();
     if (LIVE.test(u.pathname)) {
       if (onion && u.pathname.startsWith('/q/') && tor && tor.lanePorts && tor.lanePorts.length === LANES) {
         const l = req.headers.get('x-runa-lane'), i = /^\d{1,2}$/.test(l || '') ? +l % LANES : Math.floor(Math.random() * LANES);
@@ -250,6 +259,18 @@ async function installUpdate() {
   app.quit();
 }
 
+// Ждём выбор человека, но не вечно: компьютер мог включиться раньше интернета. Сеть появилась — пробуем сразу, иначе по часам.
+function nextTry(ms) {
+  return new Promise(ok => {
+    const end = Date.now() + ms, dark = !net.isOnline();
+    const done = v => { clearInterval(t); ipcMain.removeListener('runa:retry', onPick); ipcMain.removeListener('runa:typing', onType); ok(v); };
+    const onPick = (e, v) => done(v || {}), onType = () => clearInterval(t);
+    const t = setInterval(() => { if (Date.now() > end || (dark && net.isOnline())) done(null); }, 3000);
+    ipcMain.on('runa:retry', onPick);
+    ipcMain.on('runa:typing', onType);
+  });
+}
+
 async function startup() {
   say({ step: 'release', text: 'выпуск ' + web.rel.v + ' — подпись верна' });
   const found = await guard.scan();
@@ -259,12 +280,13 @@ async function startup() {
     const go = await new Promise(ok => ipcMain.once('runa:guard', (e, v) => ok(!!v)));
     if (!go) return app.quit();
   }
-  for (;;) {
+  for (let fails = 0; ; fails++) {
     try { await connect(); break; }
     catch (e) {
-      if (statusWin && HIDDEN) statusWin.show();
-      say({ step: 'fail', text: 'tor не подключился: ' + e.message });
-      const pick = await new Promise(ok => ipcMain.once('runa:retry', (ev, v) => ok(v || {})));
+      if (statusWin && HIDDEN && !statusWin.isVisible()) statusWin.show();
+      say({ step: 'fail', text: 'tor не подключился: ' + e.message + '. сама повторю чуть позже' });
+      const pick = await nextTry(pause(fails));
+      if (!pick) continue;
       if (PICKS.has(pick.bridges)) prefs.bridges = pick.bridges;
       if (typeof pick.custom === 'string') prefs.custom = pick.custom.slice(0, 20000);
       savePrefs();
@@ -272,17 +294,20 @@ async function startup() {
   }
   makeMain();
   makeTray();
+  let misses = 0;
   const tick = async () => {
+    let fine = true;
     try { const v = await update.check(net.fetch, app.getPath('userData'), keys, web.rel); if (v) say({ step: 'update', v }); }
-    catch (e) { console.warn('обновление:', e.message); }
-    try { await exeCheck(); } catch (e) { console.warn('установщик:', e.message); }
+    catch (e) { fine = false; console.warn('обновление:', e.message); }
+    try { await exeCheck(); } catch (e) { fine = false; console.warn('установщик:', e.message); }
     if (bridges.due(prefs.fresh)) {
       try { prefs.fresh = { at: Date.now(), list: await bridges.fetchFresh((u, o) => net.fetch(u, Object.assign({ bypassCustomProtocolHandlers: true }, o)), prefs.fresh && prefs.fresh.list) }; savePrefs(); }
       catch (e) { console.warn('мосты:', e.message); }
     }
+    misses = fine ? 0 : misses + 1;
+    setTimeout(tick, fine ? 6 * 3600e3 : pause(misses - 1));   // не вышло — скачанное цело, продолжим скоро
   };
   setTimeout(tick, 20000);
-  setInterval(tick, 6 * 3600e3);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -294,6 +319,7 @@ else {
     keys = verify.keys(BUNDLED);
     web = update.current(app.getPath('userData'), BUNDLED, keys);
     onion = readOnion(web.dir);
+    purge = makePurge(app.getPath('userData'), () => session.defaultSession);
     if (prefs.autostart) setAutostart(true);
     routes();
     permissions();

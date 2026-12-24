@@ -16,6 +16,7 @@
   window.desk.onStatus(m => {
     if (m.step === 'release') line(m.text, '', true);
     else if (m.step === 'tor') {
+      show('');
       if (typeof m.pct === 'number') bar.style.width = m.pct + '%';
       line((m.mode ? '[' + (NAMES[m.mode] || m.mode) + '] ' : '') + (m.pct ? m.pct + '% ' : '') + (m.text || ''), m.failed ? 'bad' : '');
     } else if (m.step === 'guard') {
@@ -29,6 +30,7 @@
   document.getElementById('guardQuit').onclick = () => window.desk.guard(false);
   for (const b of document.querySelectorAll('#failBox [data-b]')) b.onclick = () => { show(''); bar.style.width = '0'; window.desk.retry(b.dataset.b, ''); };
   document.getElementById('customGo').onclick = () => { const v = document.getElementById('custom').value; show(''); bar.style.width = '0'; window.desk.retry('custom', v); };
+  document.getElementById('custom').oninput = () => window.desk.typing();   // человек вписывает мосты: сама пока не повторяет
   const shield = document.getElementById('shield');
   shield.onchange = () => window.desk.shield(shield.checked);
   const auto = document.getElementById('autostart');

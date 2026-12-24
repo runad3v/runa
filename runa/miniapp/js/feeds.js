@@ -11,7 +11,7 @@ const K_POST = 1, K_KEYS = 2, K_MSG = 3, K_Q = 4, K_POST2 = 5;
 const MAX_SKIP = 500, SKIP_KEEP = 200, PEND_CAP = 80, Q_EVERY = 50, Q_AGE = 864e5, EP_KEEP = 3 * 864e5, EP_MAX = 16, FRESH = 5 * 60e3;
 const ED = 64, PQS = 2420, PQK = 1312, Q_LEN = 32 + PQK + ED + PQS;
 const FRAG_OWN = 4, FRAG_ALL = 24, JOIN_WAIT = 20, JOIN_TTL = 7 * 864e5;
-const FEED_SLOTS = 6, READ_EVERY = 4, ROT_AGE = 864e5, ROT_MSGS = 100, KEEP_EVERY = 864e5;
+const FEED_SLOTS = 6, READ_EVERY = 4, ROT_AGE = 864e5, ROT_MSGS = 100, KEEP_EVERY = 864e5, READ_MS = 12e3, LANE_WAIT = 3500;
 const GROUP_LIMIT = 100, CHANNEL_LIMIT = 500, WRAP = 8 + 32 + 1088 + 12 + 16 + 160, WRAPS_PER = 3;
 export const PERMS = ['post', 'edit', 'del', 'pin', 'info', 'inv', 'ban', 'adm'];
 export const PERM_LABEL = { post: 'публиковать', edit: 'править чужое', del: 'удалять чужое', pin: 'закреплять', info: 'менять профиль', inv: 'приглашать', ban: 'удалять участников', adm: 'назначать админов' };
@@ -27,7 +27,8 @@ export function createFeeds(c) {
   const AAD2 = te.encode('runa-feed-v3'), SIG2 = te.encode('runa-feed-sig-v3'), HDR = te.encode('runa-feed-hdr-v2'), CHAIN = te.encode('runa-feed-chain-v2'), MK_INFO = te.encode('runa-feed-mk-v2'), CK_INFO = te.encode('runa-feed-ck-v2'), RK_SIG = te.encode('runa-feed-rk-v1');
   const PSIG = te.encode('runa-feed-post-v3'), AAD3 = te.encode('runa-feed-post-aad-v3'), QSIG = te.encode('runa-feed-q-v1'), QAAD = te.encode('runa-feed-q-aad-v1'), QH = te.encode('runa-feed-qh-v1'), RK_MAC = te.encode('runa-feed-rk-mac-v1');
   const ROOM2 = 4096 - 1 - 4 - 12 - 52 - 12 - 16, MSG_JSON = ROOM2 - 4 - ED - PQS, POST2_ROOM = 4096 - 17 - 16, POST2_JSON = POST2_ROOM - 4 - 32 - ED - PQS;
-  let tickN = 0;
+  let tickN = 0, lastRead = 0;
+  const laneBusy = new Set(), laneDone = [];
   const u32 = n => Uint8Array.of(n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   const rd32 = (b, o) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
   const fbytes = f => te.encode(f.f);
@@ -688,7 +689,10 @@ export function createFeeds(c) {
   // ---------- такт: раз в несколько тактов — одно чтение пачкой из шести лент (настоящие и пустышки) ----------
   async function tick() {
     const list = Object.values(F());
-    if (!list.length || ++tickN % READ_EVERY) return [];
+    if (!list.length) return [];
+    // по Tor через медленный мост такт длится и полминуты: там группы читаются ещё и по часам, раз в 12 с
+    const due = ++tickN % READ_EVERY === 0 || (!!c.laneNet && now() - lastRead > READ_MS);
+    if (!due && !laneDone.length) return [];
     for (const f of list) if (f.hist !== undefined || f.reread !== undefined) {   // режима «вся история» больше нет: старые ключи эпох стираем
       delete f.hist; delete f.reread;
       if (!f.pub) for (const e of Object.keys(f.keys || {})) if (f.eps && f.eps[e] && f.eps[e].man) delete f.keys[e];
@@ -696,8 +700,17 @@ export function createFeeds(c) {
     }
     let order, slots, res;
     if (c.laneNet) {                                          // дорожки Tor: каждая лента — отдельным запросом своей дорожкой
-      order = list.slice(); slots = order.map(f => [f.f, f.after || 0]);
-      res = await Promise.all(order.map(async (f, i) => { await c.jitter(); try { return (await c.laneNet('feed:' + f.f).feedRead([slots[i]]))[0]; } catch { return null; } }));
+      if (due) {
+        lastRead = now();
+        const runs = list.filter(f => !laneBusy.has(f.f)).map(async f => {
+          const at = f.after || 0; laneBusy.add(f.f);
+          try { await c.jitter(); laneDone.push([f, at, (await c.laneNet('feed:' + f.f).feedRead([[f.f, at]]))[0]]); } catch {} finally { laneBusy.delete(f.f); }
+        });
+        // зависшая дорожка не держит личные чаты: её ответ разберёт один из следующих тактов
+        await Promise.race([Promise.allSettled(runs), new Promise(ok => setTimeout(ok, LANE_WAIT))]);
+      }
+      const got = laneDone.splice(0).filter(([f, at]) => F()[f.id] === f && (f.after || 0) === at);
+      order = got.map(x => x[0]); slots = got.map(x => [x[0].f, x[1]]); res = got.map(x => x[2]);
     } else {
       order = list.slice().sort((a, b) => (a.readAt || 0) - (b.readAt || 0)).slice(0, FEED_SLOTS);
       slots = order.map(f => [f.f, f.after || 0]);

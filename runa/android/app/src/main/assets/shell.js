@@ -54,7 +54,14 @@
   };
   Object.defineProperty(window, 'fetch', { value: runaFetch, configurable: false, writable: false });
 
+  const wipe = step => new Promise(ok => {
+    const p = port(), id = ++n; if (!p) return ok(false);
+    const t = setTimeout(() => { wait.delete(id); ok(false); }, 15000);
+    wait.set(id, { ok: r => ok(r.ok), no: () => ok(false), done: () => clearTimeout(t) });
+    p.postMessage(JSON.stringify({ t: 'wipe', id, step }));
+  });
   window.runaNative = Object.freeze({
+    wipe: step => wipe(step === 'finish' ? 'finish' : 'start'),
     note: () => { const p = port(); if (p) p.postMessage(JSON.stringify({ t: 'note' })); },
     save: (name, mime, u8) => { const p = port(); if (p) p.postMessage(JSON.stringify({ t: 'save', name: String(name || 'file'), mime: String(mime || 'application/octet-stream'), b: b64(u8) })); },
   });

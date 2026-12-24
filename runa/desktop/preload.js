@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('desk', {
   guard: go => ipcRenderer.send('runa:guard', !!go),
   shield: on => ipcRenderer.send('runa:shield', !!on),
   autostart: on => ipcRenderer.send('runa:autostart', !!on),
+  typing: () => ipcRenderer.send('runa:typing'),
   retry: (bridges, custom) => ipcRenderer.send('runa:retry', { bridges: String(bridges || 'auto'), custom: String(custom || '') })
 });

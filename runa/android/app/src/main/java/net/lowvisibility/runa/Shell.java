@@ -22,6 +22,7 @@ import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -112,6 +113,9 @@ final class Shell {
                 try { pool.execute(() -> answer(d, reply)); }
                 catch (java.util.concurrent.RejectedExecutionException e) { reply.postMessage("{\"id\":" + d.optInt("id") + ",\"e\":\"занято\"}"); }
                 break;
+            case "wipe":
+                try { pool.execute(() -> wipe(d, reply)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+                break;
             case "note": if (host != null) host.note(); else app.note(); break;
             case "save": try { pool.execute(() -> save(d)); } catch (java.util.concurrent.RejectedExecutionException ignored) { } break;
             default: break;
@@ -156,6 +160,34 @@ final class Shell {
         ui.post(() -> { try { reply.postMessage(text); } catch (Exception ignored) { } });
     }
 
+    // «Стереть всё» до диска. Страница стирает хранилище сама, но WebView ещё держит стёртое в своих файлах: чистим и их. Пометка переживает
+    // убитое приложение. Пока она есть, страница руны не открывается, иначе следующая чистка задела бы уже новый профиль.
+    private File flag() { return new File(app.getFilesDir(), "wipe.flag"); }
+
+    private void wipe(JSONObject d, JavaScriptReplyProxy reply) {
+        boolean ok = false;
+        try {
+            if (d.optString("step").equals("finish")) ok = purge();
+            else { try (java.io.FileOutputStream o = new java.io.FileOutputStream(flag())) { o.write(1); o.getFD().sync(); } ok = true; }
+        } catch (Exception ignored) { }
+        String text = "{\"id\":" + d.optInt("id") + ",\"s\":" + (ok ? 200 : 500) + "}";
+        ui.post(() -> { try { reply.postMessage(text); } catch (Exception ignored) { } });
+    }
+
+    private boolean cleaned() { try { return purge(); } catch (Exception e) { return false; } }
+
+    private synchronized boolean purge() throws Exception {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ui.post(() -> {
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            view.clearCache(true);
+            view.clearFormData();
+            ui.postDelayed(done::countDown, 2000);           // своего «готово» у deleteAllData нет
+        });
+        if (!done.await(10, java.util.concurrent.TimeUnit.SECONDS)) return false;
+        return flag().delete() || !flag().exists();
+    }
+
     private void save(JSONObject d) {
         String name = d.optString("name", "file").replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
         if (name.isEmpty() || name.length() > 120) name = "file";
@@ -179,6 +211,7 @@ final class Shell {
         String name = path.replaceFirst("^/+", "");
         if (name.isEmpty()) name = "app.html";
         if (name.equals("index.html")) name = "app.html";
+        if (name.equals("app.html") && flag().exists() && !cleaned()) return text(503, "text/html", "<meta charset=utf-8>не удалось дочистить хранилище. закрой руну совсем и открой ещё раз.", null);
         if (name.equals("session.html")) return text(200, "text/html", SESSION, "default-src 'none'; style-src 'unsafe-inline'");
         if (!Release.safeName(name) || !rel.has(name)) return text(404, "text/plain", "нет в выпуске", null);
         try {

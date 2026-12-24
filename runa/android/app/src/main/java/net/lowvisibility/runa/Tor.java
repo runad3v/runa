@@ -84,6 +84,20 @@ final class Tor {
         throw err != null ? err : new IOException("tor не запустился");
     }
 
+    // Пауза перед новой попыткой: телефон мог включиться без сети, человек не должен нажимать «подключиться» сам
+    static long pause(boolean wasOnline, int fails) { return wasOnline ? 15_000 : Math.min(60_000L << Math.min(fails, 4), 600_000); }
+
+    static boolean outside(InetAddress a) { return !a.isLoopbackAddress() && !a.isLinkLocalAddress(); }
+
+    static boolean hasNetwork() {
+        try {
+            for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (n.isUp()) for (InetAddress a : java.util.Collections.list(n.getInetAddresses())) if (outside(a)) return true;
+            }
+            return false;
+        } catch (Exception e) { return true; }
+    }
+
     private static int stallMs(String m) { return m.equals("direct") ? 20000 : 45000; }
 
     private void unpack() throws IOException {

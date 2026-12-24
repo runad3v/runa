@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#17212b">
 <meta name="description" content="runa — эфемерная p2p-сессия: прямой туннель, пост-квант + double ratchet, маскировка трафика, 10 минут и без следов.">
 <title>runa · сессия</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-VOmnX9WiRWQWBEk6Z2CstPGAg9Q2PNKqxB0ePh5tWIE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-W9pZiIJswv2PyD+1mcFpvNmAJNVffTdQncwP//z2SxI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -17,13 +17,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="runa">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="./theme.css?v=74">
-<script src="./theme.js?v=74"></script>
-<script src="./js/fx.js?v=74"></script>
-<script src="./js/rig.js?v=74"></script>
-<script src="./js/dots.js?v=74"></script>
-<script src="./js/mask.js?v=74"></script>
-<script src="./js/loader.js?v=74"></script>
+<link rel="stylesheet" href="./theme.css?v=75">
+<script src="./theme.js?v=75"></script>
+<script src="./js/fx.js?v=75"></script>
+<script src="./js/rig.js?v=75"></script>
+<script src="./js/dots.js?v=75"></script>
+<script src="./js/mask.js?v=75"></script>
+<script src="./js/loader.js?v=75"></script>
 <link rel="stylesheet" href="./fonts/fonts.css?v=2">  <!-- локальные шрифты; если их нет, останется системный -->
 <style>
   *{box-sizing:border-box}
@@ -147,7 +147,7 @@
   }
   noscript{display:block;padding:24px;color:var(--bad)}
 </style>
-<link rel="stylesheet" href="./skin.css?v=74">
+<link rel="stylesheet" href="./skin.css?v=75">
 </head>
 <body class="sess">
 
@@ -593,7 +593,7 @@ class Link {
 }
 // </core>
 
-import { prepareFile, sniff } from './js/media.js?v=74';
+import { prepareFile, sniff } from './js/media.js?v=75';
 // ---------- стикеры: пак лежит у обоих, по сети идёт только номер ----------
 let PACK = [];
 try { ({ PACK } = await import('./stickers/pack.js')); } catch { /* нет пака — чат работает и без стикеров */ }

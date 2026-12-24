@@ -59,6 +59,61 @@ public class ReleaseTest {
         try { Release.signed(keys(), bad.toString()); fail("подделанное описание прошло"); } catch (Exception e) { assertTrue(e.getMessage().contains("подпись")); }
     }
 
+    @Test public void triesAgainByItself() throws Exception {
+        assertEquals("связь уже была — возвращаемся быстро", 15_000, Tor.pause(true, 7));
+        assertEquals("не вышло с первого раза — тоже пробуем сами", 60_000, Tor.pause(false, 0));
+        assertEquals(120_000, Tor.pause(false, 1));
+        assertEquals("дольше 10 минут не ждём", 600_000, Tor.pause(false, 50));
+        assertFalse("петля и адрес без сети — это не интернет", Tor.outside(java.net.InetAddress.getByName("127.0.0.1")) || Tor.outside(java.net.InetAddress.getByName("fe80::1")));
+        assertTrue(Tor.outside(java.net.InetAddress.getByName("10.0.2.16")));
+    }
+
+    @Test public void updateSurvivesBreak() throws Exception {
+        Release.Keys k = keys();
+        Release rel = Release.parse(k, read(WEB.resolve("release.json")));
+        Release have = new Release(rel.v - 1, rel.journal, rel.mh, rel.raw);
+        java.io.File user = Files.createTempDirectory("runa").toFile();
+        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger(), limit = new java.util.concurrent.atomic.AtomicInteger(40);
+        Release.Getter site = url -> {
+            if (n.incrementAndGet() > limit.get()) throw new java.io.IOException("обрыв");
+            return Files.readAllBytes(WEB.resolve(url.substring("http://x/".length())));
+        };
+        Release.Getter journal = url -> (rel.v + " " + rel.mh + "\n").getBytes(StandardCharsets.UTF_8);
+        try { Release.check(site, journal, "http://x", user, k, have); fail("обрыв не замечен"); } catch (Exception e) { assertTrue(String.valueOf(e.getMessage()), e.getMessage().contains("обрыв")); }
+        n.set(0); limit.set(Integer.MAX_VALUE);
+        assertEquals(rel.v, Release.check(site, journal, "http://x", user, k, have));
+        assertTrue("качается заново: " + n.get(), n.get() > 10 && n.get() < rel.files.size() - 20);
+        for (String f : rel.files.keySet()) assertEquals(f, rel.files.get(f), Release.sha256Hex(Files.readAllBytes(user.toPath().resolve("releases/" + rel.v + "/" + f))));
+        Release.wipe(user);
+    }
+
+    @Test public void bigFileContinues() throws Exception {
+        byte[] body = new byte[9_500_000];
+        new java.util.Random(5).nextBytes(body);
+        java.io.File dst = new java.io.File(Files.createTempDirectory("runa").toFile(), "a.apk");
+        long[] sent = new long[1];
+        int[] left = { 2 };
+        Release.Piece net = (from, to) -> {
+            if (left[0]-- <= 0) throw new java.io.IOException("обрыв");
+            sent[0] += to - from;
+            return java.util.Arrays.copyOfRange(body, (int) from, (int) to);
+        };
+        try { Release.pull(net, body.length, Release.sha256Hex(body), dst, 1); fail("обрыв не замечен"); } catch (java.io.IOException e) { assertTrue(e.getMessage().contains("обрыв")); }
+        assertFalse(dst.exists());
+        left[0] = Integer.MAX_VALUE;
+        Release.pull(net, body.length, Release.sha256Hex(body), dst, 1);
+        assertEquals("скачано лишнее", body.length, sent[0]);
+        assertEquals(Release.sha256Hex(body), Release.sha256Hex(Files.readAllBytes(dst.toPath())));
+        java.io.File poor = new java.io.File(dst.getParentFile(), "c.apk");   // крупные куски на плохой связи рвутся всегда
+        Release.pull((from, to) -> { if (to - from > 600_000) throw new java.io.IOException("обрыв"); return java.util.Arrays.copyOfRange(body, (int) from, (int) to); }, body.length, Release.sha256Hex(body), poor, 1);
+        assertEquals(body.length, poor.length());
+        java.io.File bad = new java.io.File(dst.getParentFile(), "b.apk");
+        try { Release.pull(net, body.length, "a".repeat(64), bad, 1); fail("чужой файл прошёл"); } catch (java.io.IOException e) { assertTrue(e.getMessage().contains("не сходится")); }
+        assertFalse(bad.exists());
+        assertFalse(new java.io.File(bad.getPath() + ".part").exists());
+        Release.wipe(dst.getParentFile());
+    }
+
     @Test public void downloadedOnce() throws Exception {
         Release.Keys k = keys();
         Release rel = Release.parse(k, read(WEB.resolve("release.json")));

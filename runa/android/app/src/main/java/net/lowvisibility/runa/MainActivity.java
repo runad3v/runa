@@ -98,12 +98,17 @@ public final class MainActivity extends Activity implements Shell.Host, RunaApp.
         bridges.setImeOptions(0x1000000);
         bridges.setMinLines(3);
         bridges.setVisibility(View.GONE);
+        bridges.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) { app.editing = !s.toString().trim().equals(app.custom()); }
+        });
         status.addView(bridges, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         retry = new Button(this);
         retry.setText("подключиться");
         retry.setAllCaps(false);
         retry.setVisibility(View.GONE);
-        retry.setOnClickListener(v -> { app.setCustom(bridges.getText().toString()); app.startTor(); });
+        retry.setOnClickListener(v -> { app.setCustom(bridges.getText().toString()); app.editing = false; app.startTor(); });
         status.addView(retry);
         return status;
     }
@@ -155,7 +160,7 @@ public final class MainActivity extends Activity implements Shell.Host, RunaApp.
         if (app.online) { showShell(); if (app.updatedTo > 0) hint.setText("выпуск " + app.updatedTo + " скачан и проверен: откроется со следующего запуска"); return; }
         boolean failed = !app.starting && !app.failText.isEmpty();
         line.setText(failed ? "tor не подключился" : "подключаюсь к tor · " + Math.max(0, app.stPct) + "%");
-        hint.setText(failed ? app.failText + "\nвпиши мосты (bridges.torproject.org) или попробуй ещё раз" : app.stMode.isEmpty() ? "" : modeName(app.stMode) + " · " + phase(app.stPct));
+        hint.setText(failed ? app.failText + "\nвпиши мосты (bridges.torproject.org) или попробуй ещё раз. сама повторю чуть позже" : app.stMode.isEmpty() ? "" : modeName(app.stMode) + " · " + phase(app.stPct));
         bridges.setVisibility(failed ? View.VISIBLE : View.GONE);
         retry.setVisibility(failed ? View.VISIBLE : View.GONE);
         if (failed && bridges.getText().length() == 0) bridges.setText(app.custom());
@@ -182,6 +187,7 @@ public final class MainActivity extends Activity implements Shell.Host, RunaApp.
     @Override protected void onPause() { super.onPause(); resumed = false; }
 
     @Override protected void onDestroy() {
+        app.editing = false;
         app.unwatch(this);
         if (shell != null) {
             if (shell.host == this) shell.host = null;

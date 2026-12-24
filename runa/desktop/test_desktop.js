@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const verify = require('./verify');
 const update = require('./update');
-const { Tor, parseBridges, torrc, torPath, startOrder, stallOf, freePorts } = require('./tor');
+const { Tor, parseBridges, torrc, torPath, startOrder, stallOf, freePorts, pause } = require('./tor');
 const bridges = require('./bridges');
 const guard = require('./guard');
 const { cleanHeaders, plainAgent } = require('./headers');
@@ -71,6 +71,32 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     const older = Object.assign({}, rel, { v: rel.v - 1 });
     await assert.rejects(update.check(fetcher(bad), fs.mkdtempSync(path.join(os.tmpdir(), 'runa-desk-')), k, older), /не сходится/);
   });
+  await ok('обрыв посреди обновления: в следующий раз качается только недостающее', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'runa-desk-')), older = Object.assign({}, rel, { v: rel.v - 1 }), all = Object.keys(rel.files).length;
+    let n = 0; const cut = u => { if (++n > 40) throw new Error('обрыв'); return fetcher(site)(u); };
+    await assert.rejects(update.check(cut, d, k, older), /обрыв/);
+    fs.writeFileSync(path.join(d, 'releases', rel.v + '.part', Object.keys(rel.files)[0]), 'испорчено');
+    const urls = []; assert.strictEqual(await update.check(u => { urls.push(u); return fetcher(site)(u); }, d, k, older), rel.v);
+    assert(urls.length > 10 && urls.length < all - 20, 'запросов: ' + urls.length);
+    for (const [f, h] of Object.entries(rel.files)) assert.strictEqual(verify.sha256(fs.readFileSync(path.join(d, 'releases', String(rel.v), f))), h);
+  });
+  await ok('большой файл докачивается с места обрыва и сверяется целиком', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'runa-desk-')), body = require('crypto').randomBytes(21e6), dst = path.join(d, 'x.exe'), want = verify.sha256(body);
+    let n = 0, sent = 0, live = 2;
+    const srv = async (u, o) => {
+      if (++n > live) throw new Error('обрыв');
+      const m = /^bytes=(\d+)-(\d+)$/.exec(o.headers.Range), b = body.subarray(+m[1], +m[2] + 1); sent += b.length;
+      return { ok: true, status: 206, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+    };
+    await assert.rejects(update.pull(srv, 'u', body.length, want, dst, 1), /обрыв/);
+    assert(!fs.existsSync(dst)); live = 1e9;
+    await update.pull(srv, 'u', body.length, want, dst, 1);
+    assert(sent === body.length && fs.readFileSync(dst).equals(body), 'скачано ' + sent);
+    const whole = async () => ({ ok: true, status: 200, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length) });
+    await update.pull(whole, 'u', body.length, want, path.join(d, 'y.exe'), 1);
+    await assert.rejects(update.pull(whole, 'u', body.length, 'a'.repeat(64), path.join(d, 'z.exe'), 1), /не сходится/);
+    assert(!fs.existsSync(path.join(d, 'z.exe')) && !fs.existsSync(path.join(d, 'z.exe.part')));
+  });
   await ok('выпуска нет в журнале — не ставится', async () => {
     const bad = new Map(site); bad.set(rel.j, '');
     const older = Object.assign({}, rel, { v: rel.v - 1 });
@@ -107,6 +133,7 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
   });
   const sig = path.join(__dirname, 'dist', 'runa-setup-' + require('./package.json').version + '.exe.sig.json');
   if (fs.existsSync(sig)) {
+    const k = verify.keys(path.join(__dirname, '..', 'miniapp'));   // установщик подписан настоящим ключом, даже если стенд — тестовым
     await ok('описание установщика: подпись верна', () => assert(/^\d+\.\d+\.\d+$/.test(verify.signed(k, fs.readFileSync(sig, 'utf8')).version)));
     await ok('описание установщика: подмена не проходит', () => {
       const d = JSON.parse(fs.readFileSync(sig, 'utf8')); d.m = d.m.replace(/"version":"[^"]+"/, '"version":"9.9.9"');
@@ -193,6 +220,13 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('  ok
     assert(h.get('origin') === 'https://s' && h.get('accept-language') === 'en-US,en;q=0.5' && h.get('x-q-token') === 't');
     assert.strictEqual(plainAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) runa/0.2.3 Chrome/150.0.0.0 Electron/45.8.2 Safari/537.36'), 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36');
   });
+  await ok('плохая связь: крупные куски рвутся — докачивает мелкими', async () => {
+    const body = Buffer.alloc(5e6, 7), dst = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'runa-pull-')), 'a.bin');
+    const net = async (u, o) => { const [a, b] = o.headers.Range.slice(6).split('-').map(Number); if (b - a > 6e5) throw new Error('обрыв'); return new Response(body.subarray(a, b + 1), { status: 206 }); };
+    await update.pull(net, 'https://x/a.bin', body.length, verify.sha256(body), dst, 1);
+    assert.strictEqual(fs.statSync(dst).size, body.length);
+  });
+  await ok('не подключилась — пробует сама: через минуту, потом реже, но не реже раза в 10 минут', () => assert.deepStrictEqual([0, 1, 2, 9].map(pause), [60000, 120000, 240000, 600000]));
   await ok('напрямую ждём 20 с, мосты — 45 с', () => assert(stallOf('direct') === 20000 && stallOf('fresh') === 45000 && stallOf('meek') === 45000));
   await ok('свежие мосты: в настройку tor идут только они', () => {
     const rc = torrc(TOR, 'D', 1, 2, 'fresh', ['webtunnel [2001:db8::1]:443 AAAA url=https://a.example/x']);

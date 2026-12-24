@@ -10,8 +10,10 @@ try {
 
   section('1. группы и каналы по дорожкам Tor (приложения и .onion)');
   {
-    const lanes = () => createLaneNet(Array.from({ length: 32 }, (_, i) => ({ base, lane: i })));
-    const A = client('аня', base, lanes()), B = client('боря', base, lanes());
+    let slow = 0, reads = 0;
+    const net = async (u, o) => { if (String(u).includes('/feed/read')) { reads++; if (slow) await new Promise(r => setTimeout(r, slow)); } return fetch(u, o); };
+    const lanes = f => createLaneNet(Array.from({ length: 32 }, (_, i) => ({ base, lane: i })), f);
+    const A = client('аня', base, lanes()), B = client('боря', base, lanes(net));
     await A.chat.enable(); await B.chat.enable();
     const g = await F(A).create('g', { name: 'поход', nm: 'аня' });
     const j = await F(B).join(F(A).invite(g, 'боря'), 'боря');
@@ -19,6 +21,14 @@ try {
     ok('участник вошёл в группу по дорожкам', !F(B).info(j).wait);
     F(A).send(g, { x: 'всем привет' }); await run([A, B], 14);
     ok('сообщение группы дошло по дорожкам', H(B, j).some(m => m.x === 'всем привет'));
+    F(A).send(g, { x: 'с медленной дорожки' }); await run([A], 4);
+    slow = 9000; reads = 0; let worst = 0;                      // мост тормозит именно на дорожке группы
+    for (let i = 0; i < 4; i++) { const t = performance.now(); await B.chat.tick(); worst = Math.max(worst, performance.now() - t); }
+    ok('такт не ждёт зависшую дорожку группы', reads > 0 && worst < 7500, Math.round(worst) + ' мс');
+    await new Promise(r => setTimeout(r, 10500)); slow = 0; await B.chat.tick();
+    ok('ответ, пришедший позже такта, не потерян', H(B, j).some(m => m.x === 'с медленной дорожки'));
+    await run([B], 4); reads = 0; clock.shift += 13000; await B.chat.tick();
+    ok('прошло 12 с — группа читается, даже если тактов было меньше четырёх', reads === 1, String(reads));
   }
 
   section('2. приглашение от админа группы');

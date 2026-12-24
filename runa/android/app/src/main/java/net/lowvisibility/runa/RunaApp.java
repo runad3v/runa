@@ -47,7 +47,10 @@ public final class RunaApp extends Application {
     private SharedPreferences prefs;
     private String onion;
     private volatile boolean wasOnline;
-    private final Runnable upkeepRun = this::upkeep, restart = this::startTor;
+    private final Runnable upkeepRun = this::upkeep, restart = this::again;
+    private int fails;
+    private volatile int misses;
+    volatile boolean editing;                                   // человек вписывает мосты: не выдёргиваем поле у него из-под рук
 
     @Override public void onCreate() {
         super.onCreate();
@@ -105,6 +108,11 @@ public final class RunaApp extends Application {
 
     private static JSONObject parse(String s) { try { return new JSONObject(s); } catch (Exception e) { return new JSONObject(); } }
 
+    private void again() {
+        if (editing || !Tor.hasNetwork()) ui.postDelayed(restart, 20_000);
+        else startTor();
+    }
+
     synchronized void startTor() {
         if (starting || online || fatal != null) return;
         starting = true;
@@ -126,20 +134,25 @@ public final class RunaApp extends Application {
                 starting = false;
                 changed();
                 ui.removeCallbacks(restart);
-                if (wasOnline && !online) ui.postDelayed(restart, 15_000);
+                if (online) fails = 0; else ui.postDelayed(restart, Tor.pause(wasOnline, fails++));
             }
         }, "tor-start").start();
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean upkeeping = new java.util.concurrent.atomic.AtomicBoolean();
+
     private void upkeep() {
-        if (!online) return;
+        if (!online || !upkeeping.compareAndSet(false, true)) return;   // tor мог переподключиться: второй проход писал бы в те же файлы
         new Thread(() -> {
-            refreshBridges();
-            checkUpdate();
-            checkApp();
+            boolean fine = false;
+            try {
+                refreshBridges();
+                fine = checkUpdate() & checkApp();
+            } finally { upkeeping.set(false); }
+            ui.removeCallbacks(upkeepRun);
+            misses = fine ? 0 : misses + 1;
+            ui.postDelayed(upkeepRun, fine ? SIX_H : Tor.pause(false, misses - 1));     // не вышло — скачанное цело, продолжим скоро
         }, "upkeep").start();
-        ui.removeCallbacks(upkeepRun);
-        ui.postDelayed(upkeepRun, SIX_H);
     }
 
     private void refreshBridges() {
@@ -169,14 +182,14 @@ public final class RunaApp extends Application {
         } catch (Exception ignored) { }
     }
 
-    private void checkUpdate() {
+    private boolean checkUpdate() {
         String o = onion();
-        if (o == null || release == null) return;
+        if (o == null || release == null) return true;
         try {
             Uri on = Uri.parse(o);
             Release.Getter site = url -> {
                 Uri u = Uri.parse(url);
-                OnionHttp.Res r = OnionHttp.request(tor.lanePorts[0], on.getHost(), 80, false, "GET", u.getEncodedPath(), new LinkedHashMap<>(), null, 90000);
+                OnionHttp.Res r = OnionHttp.request(tor.lanePorts[java.util.concurrent.ThreadLocalRandom.current().nextInt(6)], on.getHost(), 80, false, "GET", u.getEncodedPath(), new LinkedHashMap<>(), null, 90000);
                 if (r.status != 200) throw new java.io.IOException(url + " " + r.status);
                 return r.body;
             };
@@ -189,33 +202,37 @@ public final class RunaApp extends Application {
             };
             int v = Release.check(site, journal, o, getFilesDir(), keys, release);
             if (v > 0) { updatedTo = v; changed(); }
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     // Новое приложение: описание подписано ключами выпусков, apk качается через tor и сверяется по sha256.
     // Ставит его системный установщик android: одно нажатие «установить» обязательно.
-    private void checkApp() {
+    private boolean checkApp() {
         try {
             OnionHttp.Res r = OnionHttp.request(tor.port, "api.lowvisibility.net", 443, true, "GET", "/dl/latest-android.sig.json", new LinkedHashMap<>(), null, 90000);
-            if (r.status != 200) return;
+            if (r.status != 200) return false;
             JSONObject d = Release.signed(keys, new String(r.body, StandardCharsets.UTF_8));
             String v = d.optString("version", ""), have = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            if (!v.matches("\\d{1,4}(\\.\\d{1,4}){1,3}") || !Release.newer(v, have)) return;
+            if (!v.matches("\\d{1,4}(\\.\\d{1,4}){1,3}") || !Release.newer(v, have)) return true;
             String file = d.optString("file", ""), sha = d.optString("sha256", "");
             long size = d.optLong("size", 0);
-            if (!file.matches("runa-android-\\d{1,4}(\\.\\d{1,4}){1,3}\\.apk") || !sha.matches("[0-9a-f]{64}") || size <= 0 || size > (90L << 20)) return;
+            if (!file.matches("runa-android-\\d{1,4}(\\.\\d{1,4}){1,3}\\.apk") || !sha.matches("[0-9a-f]{64}") || size <= 0 || size > (90L << 20)) return true;
             File dir = new File(getCacheDir(), "update"), apk = new File(dir, file);
             if (!(apk.length() == size && sha.equals(Release.sha256Hex(java.nio.file.Files.readAllBytes(apk.toPath()))))) {
-                OnionHttp.Res a = OnionHttp.request(tor.port, "api.lowvisibility.net", 443, true, "GET", "/dl/" + file, new LinkedHashMap<>(), null, 900000);
-                if (a.status != 200 || a.body.length != size || !sha.equals(Release.sha256Hex(a.body))) return;
-                dir.mkdirs();
                 File[] old = dir.listFiles();
-                if (old != null) for (File f : old) f.delete();
-                try (java.io.FileOutputStream o = new java.io.FileOutputStream(apk)) { o.write(a.body); }
+                if (old != null) for (File f : old) if (!f.getName().equals(file + ".part")) f.delete();
+                Release.pull((from, to) -> {
+                    Map<String, String> h = new LinkedHashMap<>();
+                    h.put("Range", "bytes=" + from + "-" + (to - 1));
+                    OnionHttp.Res a = OnionHttp.request(tor.port, "api.lowvisibility.net", 443, true, "GET", "/dl/" + file, h, null, 60000);
+                    if (a.status != 206) throw new java.io.IOException(file + " " + a.status);
+                    return a.body;
+                }, size, sha, apk, 5000);
             }
             appApk = apk; appV = v;
             changed();
-            if (v.equals(prefs.getString("told", ""))) return;
+            if (v.equals(prefs.getString("told", ""))) return true;
             prefs.edit().putString("told", v).apply();
             Intent go = new Intent(this, MainActivity.class).setAction(MainActivity.UPDATE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pi = PendingIntent.getActivity(this, 3, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -225,7 +242,8 @@ public final class RunaApp extends Application {
                 .setStyle(new android.app.Notification.BigTextStyle().bigText("новая версия runa для android " + v + " уже скачана через tor и проверена по подписи. нажми, чтобы обновить — переписка сохранится."))
                 .setContentIntent(pi).setAutoCancel(true).build();
             getSystemService(NotificationManager.class).notify(3, n);
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     boolean installApp(android.app.Activity a) {
