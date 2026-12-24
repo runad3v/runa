@@ -210,15 +210,18 @@ public final class RunaApp extends Application {
     // Ставит его системный установщик android: одно нажатие «установить» обязательно.
     private boolean checkApp() {
         try {
+            String have = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            File dir = new File(getCacheDir(), "update");
+            Release.sweep(dir, have);
             OnionHttp.Res r = OnionHttp.request(tor.port, "api.lowvisibility.net", 443, true, "GET", "/dl/latest-android.sig.json", new LinkedHashMap<>(), null, 90000);
             if (r.status != 200) return false;
             JSONObject d = Release.signed(keys, new String(r.body, StandardCharsets.UTF_8));
-            String v = d.optString("version", ""), have = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            String v = d.optString("version", "");
             if (!v.matches("\\d{1,4}(\\.\\d{1,4}){1,3}") || !Release.newer(v, have)) return true;
             String file = d.optString("file", ""), sha = d.optString("sha256", "");
             long size = d.optLong("size", 0);
             if (!file.matches("runa-android-\\d{1,4}(\\.\\d{1,4}){1,3}\\.apk") || !sha.matches("[0-9a-f]{64}") || size <= 0 || size > (90L << 20)) return true;
-            File dir = new File(getCacheDir(), "update"), apk = new File(dir, file);
+            File apk = new File(dir, file);
             if (!(apk.length() == size && sha.equals(Release.sha256Hex(java.nio.file.Files.readAllBytes(apk.toPath()))))) {
                 File[] old = dir.listFiles();
                 if (old != null) for (File f : old) if (!f.getName().equals(file + ".part")) f.delete();

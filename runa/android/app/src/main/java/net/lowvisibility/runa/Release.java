@@ -96,6 +96,13 @@ final class Release {
         return false;
     }
 
+    // apk той же или прежней версии уже не нужен: его поставили или обогнали
+    static void sweep(File dir, String have) {
+        File[] all = dir.listFiles();
+        if (all == null) return;
+        for (File f : all) if (!newer(f.getName().replaceAll("^runa-android-|\\.apk(\\.part)?$", ""), have)) f.delete();
+    }
+
     static Release parse(Keys k, String text) throws Exception {
         JSONObject rel = new JSONObject(text);
         String m = rel.optString("m", null);

@@ -142,6 +142,17 @@ public class ReleaseTest {
         assertEquals("нашу остановку приняли за падение", 1, lost[0]);
     }
 
+    @Test public void installedApkIsNotKept() throws Exception {
+        java.io.File dir = Files.createTempDirectory("runa").toFile();
+        for (String n : new String[] { "runa-android-0.1.5.apk", "runa-android-0.1.6.apk", "runa-android-0.1.4.apk.part", "runa-android-0.1.10.apk", "runa-android-0.1.7.apk.part" }) Files.write(dir.toPath().resolve(n), new byte[] { 1 });
+        Release.sweep(dir, "0.1.6");
+        String[] left = dir.list();
+        java.util.Arrays.sort(left);
+        assertEquals("новее установленной остаются, поставленная и старые стёрты", java.util.Arrays.asList("runa-android-0.1.10.apk", "runa-android-0.1.7.apk.part"), java.util.Arrays.asList(left));
+        Release.sweep(new java.io.File(dir, "нет"), "0.1.6");
+        Release.wipe(dir);
+    }
+
     @Test public void versions() {
         assertTrue(Release.newer("0.1.1", "0.1.0"));
         assertTrue(Release.newer("0.2", "0.1.9"));

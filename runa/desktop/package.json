@@ -1,7 +1,7 @@
 {
   "name": "runa-desktop",
   "productName": "runa",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "runa — мессенджер без номера, почты и имени. приложение для windows со встроенным tor.",
   "main": "main.js",
   "private": true,
