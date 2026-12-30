@@ -1,6 +1,6 @@
 // runa: интерфейс чатов и групп. Логика и криптография — в chat-core.js, здесь только экран и ритм опроса.
-import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=81';   // версия в адресе: см. sw.js
-import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=81';
+import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=83';   // версия в адресе: см. sw.js
+import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=83';
 import { PACK } from '../stickers/pack.js';
 
 const SLOT_MS = 1500;   // ровный ритм: одна запись и один опрос раз в ~1,5 с, независимо от того, пишешь ли ты
@@ -150,7 +150,7 @@ export function mountChat(app, mailboxUrl) {
   // воркер не загрузился — всё ожидающее переходит на обычный таймер: ритм не встаёт
   const waits = new Map();
   let ticker = null, laneTimer = 0;
-  try { ticker = new Worker('./js/beat.js?v=81'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
+  try { ticker = new Worker('./js/beat.js?v=83'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
   function later(id, f, ms) {
     if (!ticker) return setTimeout(f, ms);
     waits.set(id, f); ticker.postMessage({ id, ms });
@@ -720,7 +720,7 @@ export function mountChat(app, mailboxUrl) {
     rows.push(h('label', { class: 'rowi' }, h('span', { class: 'ic' }, svg(ICON.read)), h('span', { class: 'tx' }, 'отчёты «прочитано»', h('small', {}, 'выключишь — у собеседников останется одна галочка. когда вы оба в сети, отчёт сразу прячется в общем потоке. иначе едет с твоим ответом, а без ответа — сам через 20–60 с: так по времени не связать вас двоих')), rec));
     // ритм один для всех и не настраивается: любая настройка была бы приметой
     rows.push(h('div', { class: 'rowi static' }, h('span', { class: 'ic' }, svg(ICON.speed)), h('span', { class: 'tx' }, 'ровный поток',
-      h('small', {}, `каждые ~1,5 с ${RATE} пакетов по 4 кб туда и обратно — с сообщениями, файлами или пустые. снаружи не видно, пишешь ли ты. на сайте около 190 мб в час, пока руна открыта. фото уходит ${eta(200e3)}. пока вы с собеседником оба в сети, между вами идёт постоянный поток: сервер видит, что вы на связи, но не видит, переписываетесь ли вы. собеседник при этом знает, что ты в сети`))));
+      h('small', {}, `каждые ~1,5 с ${RATE} пакетов по 4 кб туда и обратно — с сообщениями, файлами или пустые. снаружи не видно, пишешь ли ты. на сайте около 215 мб в час, пока руна открыта. фото уходит ${eta(200e3)}. пока вы с собеседником оба в сети, между вами идёт постоянный поток: сервер видит, что вы на связи, но не видит, переписываетесь ли вы. собеседник при этом знает, что ты в сети`))));
     const hide = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'скрывать текст в списке чатов' }); hide.checked = !!S.hidePrev; hide.onchange = () => core.setHidePrev(hide.checked);
     rows.push(h('label', { class: 'rowi' }, h('span', { class: 'ic' }, svg(ICON.eye)), h('span', { class: 'tx' }, 'прятать текст в списке чатов', h('small', {}, 'если кто-то смотрит в твой экран, в списке видно только, что тебе написали, а не что. в самом чате текст виден как обычно')), hide));
     const rot = h('button', { class: 'rowi', type: 'button' }, h('span', { class: 'ic' }, svg(ICON.swap)), h('span', { class: 'tx' }, 'сменить адрес', h('small', {}, 'старый длинный код перестанет работать. чаты останутся')));
@@ -806,7 +806,7 @@ export function mountChat(app, mailboxUrl) {
     renderAside();
     const log = $('#convLog'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const ava = $('#convAva');
-    $('#convAttach').hidden = !!t.feed;                        // в лентах файлов нет: их нечем отправить
+    $('#convAttach').hidden = !!(t.feed && !t.feed.canPost);
     if (t.feed) {
       const i = t.feed; $('#conv').classList.remove('blocked'); $('#unblockBtn').hidden = true;
       $('#convName').textContent = i.name; $('#convSub').textContent = feedSub(i);
@@ -873,7 +873,7 @@ export function mountChat(app, mailboxUrl) {
       t.group && !m.me ? nameOf(m.from) : 0, m.q ? (o ? snippetOf(o) + (o.me ? 1 : t.group ? nameOf(o.from) : 0) : '-') : 0, m.up ? 1 : 0, m.rx || 0]);
   }
   function bubble(m, t, fresh, cont) {
-    const vis = m.f && (m.f.kd === 'photo' || m.f.kd === 'video') && !m.f.lost && !m.f.bad && !m.f.gone;
+    const vis = m.f && (m.f.kd === 'photo' || m.f.kd === 'video') && !m.f.lost && !m.f.bad && !m.f.gone && !m.f.nofit && !m.f.deny;
     const cls = 'bub ' + (m.me ? 'me' : 'them') + (m.n ? ' sticker' : '') + (m.f ? ' has-file' : '') + (vis ? ' has-media' + (m.x ? '' : ' bare') : '') + (fresh ? '' : ' old') + (cont ? ' cont' : '');
     const body = [];
     if ((t.group || (t.feed && t.feed.kind === 'g')) && !m.me && !cont) body.push(h('span', { class: 'who' }, t.feed ? core.feeds.nameOf(openId, m.from) : nameOf(m.from)));
@@ -947,7 +947,8 @@ export function mountChat(app, mailboxUrl) {
     row(MI.reply, 'ответить', () => startReply(m, t));
     if (m.f && fileState(m) === 'ready') row(ICON.save, 'сохранить', () => saveFile(m));
     if (m.f && fileState(m) === 'up') row(ICON.close, 'отменить отправку', () => cancelFile(m, t), true);
-    if (m.f && fileState(m) === 'down') row(ICON.close, 'отменить загрузку', async () => { if (await askConfirm('отменить загрузку?', 'сообщение с файлом удалится у тебя, а собеседник перестанет его слать. вернуть нельзя.', 'отменить')) cancelFile(m, t); }, true);
+    if (m.f && m.f.src && fileState(m) === 'down') row(ICON.close, 'остановить загрузку', () => core.feeds.stopFile(openId, m.id, m.from));
+    else if (m.f && fileState(m) === 'down') row(ICON.close, 'отменить загрузку', async () => { if (await askConfirm('отменить загрузку?', 'сообщение с файлом удалится у тебя, а собеседник перестанет его слать. вернуть нельзя.', 'отменить')) cancelFile(m, t); }, true);
     if (!m.n && m.x) row(MI.copy, m.f ? 'копировать подпись' : 'копировать', () => app.copy(String(m.x), null).then(ok => toast(ok ? 'скопировано' : 'не вышло скопировать: этот браузер не даёт')));
     rows.push(h('hr'));
     row(MI.del, 'удалить у меня', () => core.deleteMessage(openId, m.id, false, m.me, m.from), true);
@@ -1059,6 +1060,9 @@ export function mountChat(app, mailboxUrl) {
     const s = Math.ceil((padCount(Math.ceil(bytes / FILE_CHUNK)) * n) / core.rate()) * SLOT_MS / 1000;
     return s < 60 ? `за ~${Math.max(3, Math.round(s))} с` : s < 3600 ? `за ~${Math.round(s / 60)} мин` : `за ~${(s / 3600).toFixed(1).replace('.', ',')} ч`;
   };
+  // файл в группе или канале: сколько ждать скачивания. На сайте место под файлы в ровном потоке небольшое, на дорожках Tor больше
+  const downEta = bytes => { const s = Math.max(3, bytes / core.feeds.fileSpeed(SLOT_MS)); return s < 60 ? `за ~${Math.round(s)} с` : s < 3600 ? `за ~${Math.round(s / 60)} мин` : `за ~${(s / 3600).toFixed(1).replace('.', ',')} ч`; };
+  const BROKEN = { lost: 'файл остался на другом устройстве', bad: 'файл пришёл повреждённым и не показан', gone: 'файл не докачался', nofit: 'не отправилось: на сервере кончилось место. попробуй позже' };
   const urls = new Map(), mediaNodes = new Map();             // адреса blob: и узлы файлов, пока открыт разговор
   // показываем только то, что браузер рисует как картинку, видео или звук. Остальное — только «сохранить», никогда не во вкладке
   async function fileUrl(fid) {
@@ -1073,6 +1077,9 @@ export function mountChat(app, mailboxUrl) {
   function dropUrls() { for (const v of urls.values()) if (v.url) URL.revokeObjectURL(v.url); urls.clear(); mediaNodes.clear(); bubbles.clear(); }
   function fileState(m) {
     if (m.f.lost) return 'lost'; if (m.f.bad) return 'bad'; if (m.f.gone) return 'gone';
+    if (m.f.nofit || m.f.deny) return 'nofit';
+    if (m.f.src && core.incoming(m.f.i)) return 'down';
+    if (m.f.src && (m.f.far || (!m.me && !m.f.ok))) return 'cloud';   // файл в группе: качается по нажатию
     if (m.me) return m.up ? 'up' : 'ready';
     return m.f.ok ? 'ready' : 'down';
   }
@@ -1086,7 +1093,7 @@ export function mountChat(app, mailboxUrl) {
   function mediaEl(m, t) {
     const st = fileState(m), key = m.f.i + ':' + st;
     if (mediaNodes.has(key)) { const el = mediaNodes.get(key); setRing(el, m); return el; }
-    const f = m.f, vis = (f.kd === 'photo' || f.kd === 'video') && !['lost', 'bad', 'gone'].includes(st);
+    const f = m.f, vis = (f.kd === 'photo' || f.kd === 'video') && !BROKEN[st];
     let el;
     if (vis) {
       const W = f.w || 4, H = f.hh || 3, w = Math.round(Math.max(160, Math.min(300, (340 * W) / H)));
@@ -1101,7 +1108,7 @@ export function mountChat(app, mailboxUrl) {
         el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.onclick(e); } };
       } else if (st === 'ready') {
         const load = n => fileUrl(f.i).then(v => {               // хранилище могло споткнуться: пробуем ещё пару раз, а не оставляем пустую рамку
-          if (!v) { if (n < 3) setTimeout(() => load(n + 1), 1500); return; }
+          if (!v) { if (n < 3) setTimeout(() => load(n + 1), 1500); else if (m.f.src) core.feeds.missingFile(openId, m.id, m.from); return; }
           if (!v.url) { el.append(h('span', { class: 'f-note' }, v.huge ? 'картинка слишком большая, чтобы показать её здесь: сохрани её' : 'этот браузер не показывает такой файл: сохрани его')); return; }
           if (v.k.group === 'image') { const im = new Image(); im.className = 'full'; im.alt = 'фото'; im.decoding = 'async'; im.onload = () => im.classList.add('in'); im.src = v.url; el.append(im); }
           else {                                                  // видео: первый кадр вместо размытого превью (#t — чтобы и iOS показал кадр)
@@ -1132,17 +1139,28 @@ export function mountChat(app, mailboxUrl) {
       ring.onclick = e => { e.stopPropagation(); cancelFile(m, t); };
       el.append(ring);
     }
-    if (st === 'down') {                                       // чужое: кольцо только показывает, сколько дошло. Случайным касанием не стереть
+    if (st === 'cloud') {
+      const get = e => { e.stopPropagation(); if (afterHold(e)) return; RunaFx.buzz(5); core.feeds.fetchFile(openId, m.id, m.from); };
+      el.append(h('span', { class: 'ring down cloud', 'aria-hidden': 'true' }, svg(ICON.save)));
+      if (vis) el.append(h('span', { class: 'f-size' }, `${fmtSize(f.s)} · ${downEta(f.s)}`)); else el.querySelector('.doc-sub').textContent = `${fmtSize(f.s)} · скачается ${downEta(f.s)}`;
+      el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', `скачать ${f.nm || KIND_LABEL[f.kd] || 'файл'}, ${fmtSize(f.s)}`);
+      el.onclick = get; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); get(e); } };
+    }
+    if (st === 'down' && f.src) {                              // файл в группе лежит на почте: загрузку можно остановить и начать снова
+      const ring = h('button', { class: 'ring', type: 'button', 'aria-label': 'остановить загрузку' }, h('span', { class: 'pct' }), svg(ICON.close));
+      ring.onclick = e => { e.stopPropagation(); core.feeds.stopFile(openId, m.id, m.from); };
+      el.append(ring);
+    } else if (st === 'down') {                                // чужое: кольцо только показывает, сколько дошло. Случайным касанием не стереть
       el.append(h('span', { class: 'ring down', role: 'img', 'aria-label': 'загружается' }, h('span', { class: 'pct' }), svg(ICON.save)));
       el.onclick = e => { e.stopPropagation(); if (!afterHold(e)) toast(`загружается: ${Math.round(progressOf(m) * 100)}%`); };
     }
-    if (['lost', 'bad', 'gone'].includes(st)) el.append(h('span', { class: 'f-note' }, st === 'lost' ? 'файл остался на другом устройстве' : st === 'bad' ? 'файл пришёл повреждённым и не показан' : 'файл не докачался'));
+    if (BROKEN[st]) el.append(h('span', { class: 'f-note' }, f.deny ? 'не отправилось: писать сюда тебе уже нельзя' : st === 'gone' && f.src ? 'файла на сервере больше нет: его удалили или прошло 30 дней' : BROKEN[st]));
     setRing(el, m);
     mediaNodes.set(key, el);
     return el;
   }
   function setRing(el, m) {
-    const r = el.querySelector('.ring'); if (!r) return;
+    const r = el.querySelector('.ring:not(.cloud)'); if (!r) return;
     const p = Math.round(progressOf(m) * 100);
     r.style.setProperty('--p', p); r.querySelector('.pct').textContent = p + '%';
     const sub = el.querySelector('.doc-sub'); if (sub) sub.textContent = `${fmtSize(Math.round((m.f.s * p) / 100))} из ${fmtSize(m.f.s)}`;
@@ -1158,6 +1176,7 @@ export function mountChat(app, mailboxUrl) {
     }
   }
   function cancelFile(m) {
+    if (isFeed(openId)) { if (!m.me || !m.up) return; core.feeds.remove(openId, m.id); return toast('отправка отменена'); }
     core.deleteMessage(openId, m.id, !!m.me, !!m.me, m.from);   // своё недоотправленное стирается у всех, чужое недокачанное — у себя
     toast(m.me ? 'отправка отменена' : 'загрузка отменена');
   }
@@ -1170,13 +1189,13 @@ export function mountChat(app, mailboxUrl) {
     if (a.paused) a.play().catch(() => {}); else a.pause();
   }
   async function saveFile(m) {
-    const bytes = await core.getFile(m.f.i); if (!bytes) return toast('файла нет на этом устройстве');
+    const bytes = await core.getFile(m.f.i); if (!bytes) { if (m.f.src) core.feeds.missingFile(openId, m.id, m.from); return toast('файла нет на этом устройстве'); }
     const k = sniff(bytes), name = cleanFileName(m.f.nm || '') || `runa-${new Date(m.ts).toISOString().slice(0, 10)}-${m.id.slice(0, 4)}.${k.ext}`;
     await app.saveAs(bytes, name, k.group === 'image' || k.group === 'video' ? k.mime : 'application/octet-stream');
   }
   async function openViewer(m) {
     const v = await fileUrl(m.f.i); if (!v || !v.url) return saveFile(m);
-    const vid = v.k.group === 'video', who = m.me ? 'ты' : m.from ? nameOf(m.from) : (target(openId) && target(openId).ch ? nameOf(target(openId).ch.peer) : '');
+    const vid = v.k.group === 'video', who = m.me ? 'ты' : isFeed(openId) ? core.feeds.nameOf(openId, m.from) : m.from ? nameOf(m.from) : (target(openId) && target(openId).ch ? nameOf(target(openId).ch.peer) : '');
     const media = vid ? h('video', { src: v.url, preload: 'auto' }) : h('img', { src: v.url, alt: 'фото' });
     if (vid) { media.controls = true; media.autoplay = true; media.playsInline = true; }
     const x = h('button', { class: 'ibtn', type: 'button', 'aria-label': 'закрыть' }, svg(ICON.close));
@@ -1211,7 +1230,7 @@ export function mountChat(app, mailboxUrl) {
   }
   async function prepareSend(files, photo) {
     if (preparing || busyLeader() || !target(openId)) return;
-    if (target(openId).feed) return toast('в группах и каналах файлов нет. фото и файлы отправляются только в личных чатах.', 5000);
+    if (target(openId).feed && !target(openId).feed.canPost) return toast('здесь можно только читать.');
     const big = files.filter(f => f.size > FILE_MAX);
     if (big.length) toast('больше 50 мб не отправить: ' + big.map(f => f.name).join(', '), 5000);
     files = files.filter(f => f.size > 0 && f.size <= FILE_MAX).slice(0, 10);
@@ -1277,7 +1296,8 @@ export function mountChat(app, mailboxUrl) {
       let first = true;
       for (const x of items.filter(y => y.prep)) {
         try {
-          if (t.group) await core.sendGroupFile(openId, x.prep, first && caption ? caption : undefined, first ? q : undefined);
+          if (t.feed) await core.feeds.sendFile(openId, x.prep, first && caption ? caption : undefined, first ? q : undefined);
+          else if (t.group) await core.sendGroupFile(openId, x.prep, first && caption ? caption : undefined, first ? q : undefined);
           else await core.sendFile(t.ch.peer, x.prep, first && caption ? caption : undefined, first ? q : undefined);
           first = false;
         } catch (e) { toast(e && e.name === 'StorageFull' ? 'память браузера заполнена: удали старые чаты.' : 'не вышло отправить: ' + ((e && e.message) || '')); break; }
@@ -1346,7 +1366,7 @@ export function mountChat(app, mailboxUrl) {
     inp.addEventListener('paste', e => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); prepareSend(fs, true); } });
     const conv = $('#conv'), dz = $('#dropZone'), isFiles = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
     let dragN = 0;
-    conv.addEventListener('dragenter', e => { if (!isFiles(e)) return; e.preventDefault(); dragN++; dz.hidden = !!(target(openId) || {}).feed; });
+    conv.addEventListener('dragenter', e => { if (!isFiles(e)) return; e.preventDefault(); dragN++; dz.hidden = !!((target(openId) || {}).feed && !target(openId).feed.canPost); });
     conv.addEventListener('dragover', e => { if (isFiles(e)) e.preventDefault(); });
     conv.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; dz.hidden = true; } });
     conv.addEventListener('drop', e => { if (!isFiles(e)) return; e.preventDefault(); dragN = 0; dz.hidden = true; const fs = [...e.dataTransfer.files]; if (fs.length && openId) prepareSend(fs, true); });

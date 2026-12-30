@@ -45,7 +45,7 @@ MIX_DELAY = int(os.environ.get('RUNA_MAILBOX_MIX', '0'))   # случайная 
 LOCAL_SCALE = 20                        # запросы через .onion приходят с 127.0.0.1: это много разных людей
 BODY_DEADLINE = 20                      # секунд на всё тело запроса: медленный клиент не держит соединение
 MAX_INFLIGHT_PER_IP = 8
-LIMITS = {'tag': (30, HOUR), 'tagget': (120, 60), 'feed': (60, HOUR), 'feedr': (240, 60), 'dir': (120, 60), 'new': (120, HOUR), 'send': (240, 60), 'sendb': (240, 60), 'poll': (240, 60), 'pollb': (240, 60), 'ack': (480, 60), 'del': (60, 60), 'quiet': (120, 60), 'inv': (20, 60), 'txput': (4, HOUR), 'txtake': (60, HOUR)}
+LIMITS = {'tag': (30, HOUR), 'tagget': (120, 60), 'feed': (60, HOUR), 'feeddel': (1000, HOUR), 'feedr': (240, 60), 'dir': (120, 60), 'new': (120, HOUR), 'send': (240, 60), 'sendb': (240, 60), 'poll': (240, 60), 'pollb': (240, 60), 'ack': (480, 60), 'del': (60, 60), 'quiet': (120, 60), 'inv': (20, 60), 'txput': (4, HOUR), 'txtake': (60, HOUR)}
 TX_TTL = 600                            # перенос на другое устройство: пакет живёт 10 минут и отдаётся один раз
 TX_MAX = 4 * 1024 * 1024                # ключи, контакты и история одного человека (Caddy пропускает до 5 МБ)
 TX_TOTAL = 64 * 1024 * 1024             # всего в памяти; на диск не попадает
@@ -65,7 +65,7 @@ MIX_MAX = 2048                          # записей в одной пачк�
 OB_MAX = TX_MAX + 16384                 # запечатанный запрос: самый большой — пакет переноса
 OBB_ITEM = 65536                        # запрос в пачке опросов от входа (большие вход шлёт по одному)
 OBB_ITEMS = 512                         # запросов в одной пачке
-OB_PATHS = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feed', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del', '/q/quiet': 'quiet', '/q/inv/put': 'inv', '/q/inv/take': 'inv',
+OB_PATHS = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feeddel', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del', '/q/quiet': 'quiet', '/q/inv/put': 'inv', '/q/inv/take': 'inv',
             '/q/tx/put': 'txput', '/q/tx/take': 'txtake'}    # запись идёт только через /q/mix: иначе её не с чем перемешать
 TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{43}\Z')
 # Тег: только латиница, цифры и «_», с буквы, 3–24 знака. Русская «а» и латинская «a» выглядят одинаково — поэтому только латиница.
@@ -77,7 +77,7 @@ TAG_DAYS = (1, 7, 30)                   # сроки тега; «бессроч�
 TAG_HOLD = 7 * 24 * HOUR                # освободившийся тег 7 дней никто не может занять: чтобы не выдать себя за прежнего владельца
 MAX_TAGS = 200_000
 # Ленты (каналы и группы, docs/11-tags-channels.md). Пакет — те же 4 КБ, пишут его тем же путём, что и в очередь
-# (через микс почта не знает, кто писал); первый байт открыт: 3 — кусок файла. Файлы живут 30 дней, текст — пока жива лента.
+# (через микс почта не знает, кто писал); первый байт открыт: 3 — сообщение или кусок файла (различить их нельзя), живут 30 дней. Ключи и состав — пока жива лента.
 FEED_MEDIA_TTL = 30 * 24 * HOUR
 FEED_IDLE = 180 * 24 * HOUR             # ленту, которую 180 дней никто из админов не продлевал, удаляем
 FEED_MAX = int(os.environ.get('RUNA_MAILBOX_FEED_MAX', str(300 * 1024 * 1024)))           # на одну ленту
@@ -862,7 +862,7 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
                 if not self._from_mix():
                     return self._fail(404 if not (sealer and mix_key) else 403)
                 return self._do_mix() if self.path == '/q/mix' else self._do_ob() if self.path == '/q/ob' else self._do_obb()
-            action = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feed', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/send': 'send', '/q/sendb': 'sendb', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del', '/q/quiet': 'quiet',
+            action = {'/q/feed/new': 'feed', '/q/feed/keep': 'feed', '/q/feed/del': 'feeddel', '/q/feed/read': 'feedr', '/q/dir/put': 'feed', '/q/dir/get': 'dir', '/q/dir/find': 'dir', '/q/dir/del': 'feed', '/q/tag/put': 'tag', '/q/tag/get': 'tagget', '/q/tag/del': 'tag', '/q/new': 'new', '/q/send': 'send', '/q/sendb': 'sendb', '/q/poll': 'poll', '/q/pollb': 'pollb', '/q/ack': 'ack', '/q/del': 'del', '/q/quiet': 'quiet',
                       '/q/inv/put': 'inv', '/q/inv/take': 'inv', '/q/tx/put': 'txput', '/q/tx/take': 'txtake'}.get(self.path)
             if not action:
                 return self._fail(404)
@@ -875,7 +875,7 @@ def make_handler(store, limiter, origins, busy, invites=None, exits=None, transf
         def _dispatch(self, action):
             if action in ('tag', 'tagget'):
                 return self._do_tag()
-            if action in ('feed', 'feedr', 'dir'):
+            if action in ('feed', 'feeddel', 'feedr', 'dir'):
                 return self._do_feed()
             if action == 'inv':
                 return self._do_inv_put() if self.path.endswith('/put') else self._do_inv_take()

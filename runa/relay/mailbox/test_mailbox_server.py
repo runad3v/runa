@@ -567,7 +567,13 @@ ok('в базе после срока не остаётся ни двери, н�
 
 
 print('\n=== 13. ленты каналов и групп ===')
-M.LIMITS.update({'feed': (100000, 60), 'feedr': (100000, 60), 'dir': (100000, 60)})
+wide, M.LOCAL_SCALE = M.LOCAL_SCALE, 1
+M.LIMITS.update({'feed': (5, 60)})
+mine = [post('/q/feed/new', {})[1] for _ in range(5)]
+ok('норма на новые ленты исчерпана', post('/q/feed/new', {})[0] == 429)
+ok('…но стереть своё можно всё: «стереть всё» не упирается в норму', [post('/q/feed/del', {'f': x['f'], 'o': x['o']})[0] for x in mine] == [200] * 5)
+M.LOCAL_SCALE = wide
+M.LIMITS.update({'feeddel': (100000, 60), 'feed': (100000, 60), 'feedr': (100000, 60), 'dir': (100000, 60)})
 st, fd, _ = post('/q/feed/new', {})
 F, FW, FO = fd['f'], fd['w'], fd['o']
 ok('лента заведена: адрес, токен записи, секрет владельца', st == 201 and len(F) == 22 and len(FW) == 43 and len(FO) == 43)

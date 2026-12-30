@@ -6,12 +6,13 @@
 // Автор и номер сообщения спрятаны в зашифрованном заголовке. Каждый пост подписан дважды: Ed25519 и ML-DSA-44 (FIPS 204)
 // ключами автора для этой ленты. Открытый ключ ML-DSA автор показывает сам в начале эпохи (пакет 4), его отпечаток —
 // в составе за подписью владельца, отпечаток владельца — в приглашении. Ленты старого формата (выпуск 32) только читаются.
+import { createFeedFiles, LANE_SLOTS } from './feed-files.js?v=82';
 
 const K_POST = 1, K_KEYS = 2, K_MSG = 3, K_Q = 4, K_POST2 = 5;
 const MAX_SKIP = 500, SKIP_KEEP = 200, PEND_CAP = 80, Q_EVERY = 50, Q_AGE = 864e5, EP_KEEP = 3 * 864e5, EP_MAX = 16, FRESH = 5 * 60e3;
 const ED = 64, PQS = 2420, PQK = 1312, Q_LEN = 32 + PQK + ED + PQS;
 const FRAG_OWN = 4, FRAG_ALL = 24, JOIN_WAIT = 20, JOIN_TTL = 7 * 864e5;
-const FEED_SLOTS = 3, READ_EVERY = 4, ROT_AGE = 864e5, ROT_MSGS = 100, KEEP_EVERY = 864e5, SPREAD = 20 * 60e3, SOON = 2 * 60e3;
+const FEED_SLOTS = 3, READ_EVERY = 2, ROT_AGE = 864e5, ROT_MSGS = 100, KEEP_EVERY = 864e5, SPREAD = 20 * 60e3, SOON = 2 * 60e3;
 const GROUP_LIMIT = 100, CHANNEL_LIMIT = 500, WRAP = 8 + 32 + 1088 + 12 + 16 + 160, WRAPS_PER = 3;
 export const PERMS = ['post', 'edit', 'del', 'pin', 'info', 'inv', 'ban', 'adm'];
 export const PERM_LABEL = { post: 'публиковать', edit: 'править чужое', del: 'удалять чужое', pin: 'закреплять', info: 'менять профиль', inv: 'приглашать', ban: 'удалять участников', adm: 'назначать админов' };
@@ -28,7 +29,7 @@ export function createFeeds(c) {
   const AAD2 = te.encode('runa-feed-v3'), SIG2 = te.encode('runa-feed-sig-v3'), HDR = te.encode('runa-feed-hdr-v2'), CHAIN = te.encode('runa-feed-chain-v2'), MK_INFO = te.encode('runa-feed-mk-v2'), CK_INFO = te.encode('runa-feed-ck-v2'), RK_SIG = te.encode('runa-feed-rk-v1');
   const PSIG = te.encode('runa-feed-post-v3'), AAD3 = te.encode('runa-feed-post-aad-v3'), QSIG = te.encode('runa-feed-q-v1'), QAAD = te.encode('runa-feed-q-aad-v1'), QH = te.encode('runa-feed-qh-v1'), RK_MAC = te.encode('runa-feed-rk-mac-v1');
   const ROOM2 = 4096 - 1 - 4 - 12 - 52 - 12 - 16, MSG_JSON = ROOM2 - 4 - ED - PQS, POST2_ROOM = 4096 - 17 - 16, POST2_JSON = POST2_ROOM - 4 - 32 - ED - PQS;
-  let tickN = 0;
+  let tickN = 0, choreTurn = false;
   const laneDone = [];
   const u32 = n => Uint8Array.of(n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   const rd32 = (b, o) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
@@ -593,12 +594,16 @@ export function createFeeds(c) {
   }
 
   // ---------- посты ----------
-  function send(id, body) {
+  function mayPost(id) {
     const f = F()[id]; if (!f) throw new Error('нет такого канала');
     if (!f.pq) throw new Error(OLD);
     if (f.kind === 'c' && !can(f, f.me.pk, 'post')) throw new Error('публиковать могут только админы');
     if (f.kind === 'g' && !(f.roster && f.roster[f.me.pk])) throw new Error('ты ещё не в группе');
-    const mid = rid(), ts = now(), item = Object.assign({ id: mid, me: true, ts, st: 'sent', from: f.me.pk }, body.x !== undefined ? { x: body.x } : { n: body.n }, body.q ? { q: { id: body.q.id } } : {});
+    return f;
+  }
+  const files = createFeedFiles(c, { mayPost, post: (f, body) => postBody(f, body) });
+  function send(id, body) {
+    const f = mayPost(id), mid = rid(), ts = now(), item = Object.assign({ id: mid, me: true, ts, st: 'sent', from: f.me.pk }, body.x !== undefined ? { x: body.x } : { n: body.n }, body.q ? { q: { id: body.q.id } } : {});
     postBody(f, Object.assign({ t: 'p', id: mid, ts }, body.x !== undefined ? { x: body.x } : { n: body.n }, body.q ? { q: { id: body.q.id } } : {}));
     addHist(f.id, item); persist(); emit('message', f.id);
     return mid;
@@ -606,17 +611,20 @@ export function createFeeds(c) {
   function edit(id, mid, x) {
     const f = F()[id], h = histOf(id), it = h.find(y => y.id === mid && !y.sys); if (!f || !it || !textOk(x)) return;
     if (it.from !== f.me.pk && !can(f, f.me.pk, 'edit')) throw new Error('нет права править чужое');
-    postBody(f, { t: 'e', id: mid, by: it.from, x }); it.x = x; it.ed = 1; saveHist(id); persist(); emit('message', id);
+    if (it.up) files.caption(it.f.i, x); else postBody(f, { t: 'e', id: mid, by: it.from, x });
+    it.x = x; it.ed = 1; saveHist(id); persist(); emit('message', id);
   }
   function remove(id, mid) {
     const f = F()[id], h = histOf(id), i = h.findIndex(y => y.id === mid && !y.sys); if (!f || i < 0) return;
     const it = h[i];
     if (it.from !== f.me.pk && !can(f, f.me.pk, 'del')) throw new Error('нет права удалять чужое');
-    postBody(f, { t: 'd', id: mid, by: it.from }); h.splice(i, 1); saveHist(id); persist(); emit('message', id);
+    if (!it.up && !(it.f && (it.f.nofit || it.f.deny))) postBody(f, { t: 'd', id: mid, by: it.from });   // недогруженный файл в группе ещё никто не видел
+    h.splice(i, 1); files.unpublish(it); c.dropFile(it); saveHist(id); persist(); emit('message', id);
   }
   function react(id, mid, e, on) {
     const f = F()[id]; if (!f || f.kind !== 'g') return;
     const it = histOf(id).find(y => y.id === mid && !y.sys); if (!it) return;
+    if (it.up) throw new Error('файл ещё уходит');
     c.setRx(it, e, 'me', on); postBody(f, { t: 'rx', id: mid, e, on: on ? 1 : 0 }); saveHist(id); persist(); emit('message', id);
   }
   function apply(f, a, body) {
@@ -626,8 +634,10 @@ export function createFeeds(c) {
     if (f.kind === 'g' && !(f.roster && f.roster[a])) return;   // не участник — не слушаем
     if (body.t === 'p' && typeof body.id === 'string' && body.id.length <= 32 && (body.x !== undefined ? textOk(body.x) : stickerOk(body.n))) {
       if (byMe || h.some(y => y.id === body.id && y.from === a)) return;
-      const it = Object.assign({ id: body.id, ts: Number.isFinite(body.ts) && body.ts > 0 ? Math.min(body.ts, now()) : now(), from: a }, body.x !== undefined ? { x: body.x } : { n: body.n }, body.q && typeof body.q.id === 'string' ? { q: { id: body.q.id } } : {});
+      const file = body.f ? files.read(body) : null, text = file ? (body.c !== undefined && textOk(body.c) ? { f: file, x: body.c } : { f: file }) : body.x !== undefined ? { x: body.x } : { n: body.n };
+      const it = Object.assign({ id: body.id, ts: Number.isFinite(body.ts) && body.ts > 0 ? Math.min(body.ts, now()) : now(), from: a }, text, body.q && typeof body.q.id === 'string' ? { q: { id: body.q.id } } : {});
       if (addHist(f.id, it)) {
+        if (file) files.arrived(f, it);
         f.unread = (f.unread || 0) + 1;
         emit('message', f.id);
       }
@@ -636,7 +646,7 @@ export function createFeeds(c) {
       it.x = body.x; it.ed = 1; saveHist(f.id); emit('message', f.id);
     } else if (body.t === 'd') {
       const i = h.findIndex(y => y.id === body.id && y.from === body.by); if (i < 0 || (h[i].from !== a && !can(f, a, 'del'))) return;
-      h.splice(i, 1); saveHist(f.id); emit('message', f.id);
+      const [it] = h.splice(i, 1); files.unpublish(it); c.dropFile(it); saveHist(f.id); emit('message', f.id);
     } else if (body.t === 'rx' && f.kind === 'g' && c.reactOk(body)) {
       const it = h.find(y => y.id === body.id && !y.sys); if (it) { c.setRx(it, body.e, a.slice(0, 16), !!body.on); saveHist(f.id); emit('message', f.id); }
     } else if (body.t === 'lv' && f.kind === 'g' && a !== f.owner) {
@@ -705,9 +715,10 @@ export function createFeeds(c) {
 
   // ---------- такт: раз в несколько тактов — одно чтение пачкой из шести лент (настоящие и пустышки) ----------
   async function readLane(f) { const at = f.after || 0; try { const r = (await fnet(f).feedRead([[f.f, at]]))[0]; if (!laneDone.some(x => x[0] === f)) laneDone.push([f, at, r]); } catch {} }
-  const pending = () => laneDone.length > 0, keys = () => Object.values(F()).flatMap(f => ['feed:' + f.f, ...(f.jb ? ['box:' + f.jb.r] : [])]);
+  const pending = () => laneDone.length > 0, keys = () => Object.values(F()).flatMap(f => ['feed:' + f.f, ...(f.jb ? ['box:' + f.jb.r] : [])]).concat(files.keys());
   async function tick() {
     const list = Object.values(F());
+    if (c.lanesOn) files.loops();
     if (c.lanesOn && !list.length) return [];                 // на сайте чтение уходит и без групп: иначе по нему видно, у кого они есть
     if (c.lanesOn) for (const f of list) c.laneLoop('feed:' + f.f, () => F()[f.id] === f, () => readLane(f));
     if (c.lanesOn ? !laneDone.length : ++tickN % READ_EVERY !== 0) return [];
@@ -716,31 +727,39 @@ export function createFeeds(c) {
       if (!f.pub) for (const e of Object.keys(f.keys || {})) if (f.eps && f.eps[e] && f.eps[e].man) delete f.keys[e];
       prune(f);
     }
-    let order, slots, res;
+    let got; const tasks = [];                                 // got: [лента, ответы по порядку]
     if (c.lanesOn) {                                          // дорожки Tor: каждая лента — отдельным запросом, своей дорожкой и по своим часам
-      const got = laneDone.splice(0).filter(([f, at]) => F()[f.id] === f && (f.after || 0) === at);
-      order = got.map(x => x[0]); slots = got.map(x => [x[0].f, x[1]]); res = got.map(x => x[2]);
+      got = laneDone.splice(0).filter(([f, at]) => F()[f.id] === f && (f.after || 0) === at).map(([f, , r]) => [f, [r]]);
     } else {
-      order = list.slice().sort((a, b) => (a.readAt || 0) - (b.readAt || 0)).slice(0, FEED_SLOTS);
-      slots = order.map(f => [f.f, f.after || 0]);
-      while (slots.length < FEED_SLOTS) slots.push([b64u(randomBytes(16)), 0]);
-      for (let i = slots.length - 1; i > 0; i--) { const j = randomBytes(1)[0] % (i + 1); [slots[i], slots[j]] = [slots[j], slots[i]]; }
-      res = await net.feedRead(slots);
+      if (files.chores() && (choreTurn = !choreTurn)) { await files.chore(); persist(); return []; }
+      const order = list.slice().sort((a, b) => (a.readAt || 0) - (b.readAt || 0)), jobs = files.jobs().slice(0, FEED_SLOTS), ask = [];
+      const add = (to, id, at) => ask.push({ to, id, at });
+      const some = order.slice(0, FEED_SLOTS - (order.length ? Math.min(jobs.length, FEED_SLOTS - 1) : FEED_SLOTS));
+      for (const f of some) add(f, f.f, f.after || 0);
+      let free = FEED_SLOTS - some.length;                    // свободные места — файлам, а нет файлов — той группе, где накопилось
+      if (jobs.length) { const n = jobs.map((_, i) => Math.floor(free / jobs.length) + (i < free % jobs.length ? 1 : 0)); jobs.forEach((j, i) => { if (n[i]) { tasks.push(j); for (const at of j.at(n[i])) add(j, j.f, at); } }); }
+      else for (const f of some) for (let k = 1; f.much && free > 0; k++, free--) add(f, f.f, (f.after || 0) + 2 * k);
+      while (ask.length < FEED_SLOTS) add(null, b64u(randomBytes(16)), 0);
+      const mixed = ask.slice(); for (let i = mixed.length - 1; i > 0; i--) { const j = randomBytes(1)[0] % (i + 1); [mixed[i], mixed[j]] = [mixed[j], mixed[i]]; }
+      const res = await net.feedRead(mixed.map(x => [x.id, x.at])), of = to => ask.filter(x => x.to === to).map(x => res[mixed.indexOf(x)]);
+      for (const j of tasks) await j.take(of(j));
+      got = some.filter(f => F()[f.id] === f).map(f => [f, of(f)]);
     }
     const changed = new Set();
-    res.forEach((r, i) => {
-      const f = order.find(x => x.f === slots[i][0]); if (!f || !r) return;
+    got.forEach(([f, rs]) => { const from = f.after || 0; rs.every((r, k) => {
+      if (!r || (f.after || 0) < from + 2 * k) return false;  // ответа нет или он неполный: дальше не идём, иначе пропустим сообщения
       f.readAt = now();
-      if (r.gone && f.after) { f.gone = 1; changed.add(f.id); return; }
+      if (r.gone && f.after) { f.gone = 1; changed.add(f.id); return false; }
       if (r.trim && f.o) f.trim = 1;
       for (const [seq, d] of r.p || []) { if (seq <= f.after) continue; try { onPacket(f, unb64(d), d); flushPend(f); } catch {} f.after = seq; changed.add(f.id); }
-      if (r.more) f.readAt = 0;
-      else { f.fresh = now(); if (f.outq) flushOut(f); }
-    });
+      if (r.more) { f.readAt = 0; f.much = 1; }
+      else { delete f.much; f.fresh = now(); if (f.outq) flushOut(f); }
+      return true;
+    }); });
     // плановая смена ключа: раз в сутки и каждые 100 сообщений. У публичного канала ключ открыт — менять незачем
     for (const f of list) if (f.o && f.w && f.pq && !(f.kind === 'c' && f.pub) && f.ep && (ripe(f, 'rot', ROT_AGE) || (f.cnt || 0) >= ROT_MSGS)) { try { rotate(f); } catch {} changed.add(f.id); }
     for (const f of list) if (f.o && ripe(f, 'keep', KEEP_EVERY)) { f.keep = now(); fnet(f).feedKeep({ f: f.f, o: f.o }).catch(() => {}); }
-    if (changed.size) persist();
+    if (changed.size || tasks.length) persist();
     return [...changed];
   }
   // На дорожках суточные дела каждой ленты начинаются в свой случайный момент: сделанные разом, они показали бы почте, что ленты одного хозяина
@@ -770,7 +789,7 @@ export function createFeeds(c) {
   }
   async function wipeOwned() {
     await Promise.allSettled(Object.values(F()).filter(f => f.o).flatMap(f => [
-      fnet(f).feedDel({ f: f.f, o: f.o }), f.tag ? fnet(f).dir('del', { t: f.tag, o: f.o }) : null, f.jb ? c.delBox(f.jb.r) : null].filter(Boolean)));
+      fnet(f).feedDel({ f: f.f, o: f.o }), f.tag ? fnet(f).dir('del', { t: f.tag, o: f.o }) : null, f.jb ? c.delBox(f.jb.r) : null].filter(Boolean)).concat(files.wipe()));
   }
   // Состояние поднято из копии: цепочка автора в ней старая, и её ключи уже были потрачены. Прокручиваем её вперёд (за эпоху
   // сообщений не больше сотни, читатели терпят пропуск до MAX_SKIP), владелец ещё и сразу меняет ключ эпохи.
@@ -783,14 +802,14 @@ export function createFeeds(c) {
       if (f.o && f.w && !(f.kind === 'c' && f.pub) && f.ep) { try { rotate(f); publishRoster(f); } catch {} }
     }
   }
-  const owned = () => Object.values(F()).some(f => f.o);
+  const owned = () => Object.values(F()).some(f => f.o) || files.holds();
   const keyOfW = w => { const f = Object.values(F()).find(x => x.w === w); return f ? 'feed:' + f.f : null; };
   async function leave(id) {
     const f = F()[id]; if (!f) return;
     if (f.o) { try { await fnet(f).feedDel({ f: f.f, o: f.o }); } catch {} if (f.tag) { try { await fnet(f).dir('del', { t: f.tag, o: f.o }); } catch {} } }
     else if (f.kind === 'g' && f.w && f.roster && f.roster[f.me.pk]) { try { postBody(f, { t: 'lv' }); } catch {} }
     if (f.jb && f.o) c.delBox(f.jb.r).catch(() => {});
-    delete F()[id]; c.dropHist(id); persist(); emit('change');
+    files.left(id, !!f.o); delete F()[id]; c.dropHist(id); persist(); emit('change');
   }
   function setRole(id, pk, role, perms) {
     const f = F()[id]; if (!f || !f.roster[pk] || pk === f.owner) return;
@@ -851,6 +870,9 @@ export function createFeeds(c) {
     persist(); emit('change');
     return id;
   }
-  return { wipePackets, wipeOwned, pending, keys, onRestore, owned, keyOfW, create, setTag, invite, grantAdmin, onGrant, readInvite, join, onJoin, boxes, find, byTag, subscribe, pin, cardPin, send, edit, remove, react, tick, leave, setRole, removeMember, update, info, list, markRead, nameOf, rotate: id => rotate(F()[id]), card: id => card(F()[id]),
+  // байт в секунду при скачивании: на сайте — места файлов в каждом чтении, на дорожках — полный запрос раз в пару секунд и дорога через Tor
+  const fileSpeed = slotMs => (c.lanesOn ? (LANE_SLOTS * 2 * c.FILE_CHUNK) / 4 : ((FEED_SLOTS - 1) * 2 * c.FILE_CHUNK) / (READ_EVERY * slotMs / 1000));
+  return { wipePackets, files, fileSpeed, sendFile: files.send, fetchFile: files.fetchFile, stopFile: files.stopFile, missingFile: files.missing, wipeOwned, pending, keys, onRestore, owned, keyOfW, create, setTag, invite, grantAdmin, onGrant, readInvite, join, onJoin, boxes, find, byTag, subscribe, pin, cardPin, send, edit, remove, react, tick, leave, setRole, removeMember, update, info, list, markRead, nameOf, rotate: id => rotate(F()[id]), card: id => card(F()[id]),
+    probePost: (id, body) => postBody(F()[id], body),
     probe: (id, d) => { const f = F()[id], pkt = unb64(d); return pkt[0] === K_MSG ? openMsg(f, pkt) : pkt[0] === K_Q ? openQ(f, pkt) : pkt[0] === K_POST2 ? openPost2(f, pkt) : openPost(f, pkt); } };
 }

@@ -6,7 +6,7 @@ ROOT="$PWD"; PY="$ROOT/.venv/Scripts/python.exe"; [ -x "$PY" ] || PY="$ROOT/.ven
 export RUNA_PY="$PY" PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 bad=0
 run() { local d="$1"; shift; if (cd "$d" && "$@") > /tmp/runa_t.txt 2>&1; then echo "  зелёный  $*"; else echo "  КРАСНЫЙ  $*"; grep -E "FAIL|Error" /tmp/runa_t.txt | head -8; bad=$((bad+1)); fi; }
-echo "--- сайт"; for t in session lock pwa tokens kdf pqsig chat_core lanes media media78 audit audit78; do run runa/miniapp node "tests/test_$t.mjs"; done
+echo "--- сайт"; for t in session lock pwa tokens kdf pqsig chat_core lanes media media78 audit audit78 feed_files; do run runa/miniapp node "tests/test_$t.mjs"; done
 echo "--- python-ядро"; for t in selftest test_keys test_pq test_ratchet test_photo; do run runa/stegobot "$PY" "$t.py"; done
 echo "--- верификация"; for t in kat fuzz interop; do run verification "$PY" "$t.py"; done
 run research "$PY" group.py

@@ -1,7 +1,7 @@
 // runa: ядро постоянных чатов и групп. Без DOM: всё внешнее приходит через deps, поэтому тестируется в node.
 // Протокол и границы: docs/08-mailbox-design.md. Сообщения — обычные рэтчет-блобы v5 внутри внешнего слоя очереди.
-import { createFeeds, PERMS as FEED_PERMS, PERM_LABEL } from './feeds.js?v=81';
-import { smallPic } from './media.js?v=81';
+import { createFeeds, PERMS as FEED_PERMS, PERM_LABEL } from './feeds.js?v=83';
+import { smallPic } from './media.js?v=83';
 export const BUCKETS = [4096];   // один размер на всё: длинное сообщение режется на части, по трафику его не отличить
 const LEGACY = [4096, 16384, 65536];   // только для перешифровки неотправленного, которое осталось от старой версии
 export const GROUP_MAX = 8;
@@ -1213,6 +1213,15 @@ export function createChat(deps) {
     b[i >> 3] |= 1 << (i & 7); r.bm = b64(b); r.got++; r.at = now(); progressed.add(r.c);
     if (r.got >= r.n) { try { await finishFile(fid); } catch { /* хранилище споткнулось: соберём в следующем такте (repairCheck) */ } }
   }
+  // Куски файла на месте — собрать и сверить хэш: 'ok', 'bad' (файл не тот) или 'part' (кусков на диске не хватает)
+  async function assemble(fid, n, size, hs) {
+    if ((await blobs.keys('f:' + fid)).length) return 'ok';   // уже собран (сбой между сборкой и сохранением)
+    if ((await blobs.keys('p:' + fid + ':')).length < n) return 'part';
+    const bytes = cat(...await blobs.list('p:' + fid + ':')), good = bytes.length === size && b64(sha256(bytes)) === hs;
+    if (good) await blobs.put('f:' + fid, bytes);
+    blobs.delPrefix('p:' + fid + ':').catch(() => {});
+    return good ? 'ok' : 'bad';
+  }
   async function finishFile(fid) {
     const r = S.rf[fid]; if (!r) return;
     const it = histOf(r.c).find(x => !x.me && x.f && x.f.i === fid);
@@ -1221,20 +1230,17 @@ export function createChat(deps) {
       if (it) { it.f.ok = 1; saveHist(r.c); const c = S.ch[r.p]; if (c && S.receipts !== false) c.ack.push(it.id); }   // «доставлено» — когда файл целиком
       emit('message', r.c); emit('file', fid);
     };
-    if ((await blobs.keys('f:' + fid)).length) return done();   // уже собран (сбой между сборкой и сохранением)
-    const keys = await blobs.keys('p:' + fid + ':');
-    if (keys.length < r.n) {                                  // куски пропали с диска: отметим, каких нет, и попросим их снова
+    const how = await assemble(fid, r.n, r.s, r.hs);
+    if (how === 'part') {                                     // куски пропали с диска: отметим, каких нет, и попросим их снова
+      const keys = await blobs.keys('p:' + fid + ':');
       const b = new Uint8Array(Math.ceil(r.n / 8)); let got = 0;
       for (const k of keys) { const i = +k.slice(k.lastIndexOf(':') + 1); if (i < r.n && !has(b, i)) { b[i >> 3] |= 1 << (i & 7); got++; } }
       r.bm = b64(b); r.got = got; r.at = 0; return;
     }
-    const bytes = cat(...await blobs.list('p:' + fid + ':'));
-    if (bytes.length !== r.s || b64(sha256(bytes)) !== r.hs) {   // куски сошлись, а файл не тот: такой не показываем
+    if (how === 'bad') {                                      // куски сошлись, а файл не тот: такой не показываем
       if (it) { it.f.bad = 1; saveHist(r.c); }
-      delete S.rf[fid]; doneFile(fid); blobs.delPrefix('p:' + fid + ':').catch(() => {}); emit('message', r.c); return;
+      delete S.rf[fid]; doneFile(fid); emit('message', r.c); return;
     }
-    await blobs.put('f:' + fid, bytes);
-    blobs.delPrefix('p:' + fid + ':').catch(() => {});
     done();
   }
   // Дозапрос: кусков давно нет, а собеседник за это время что-то присылал — значит, они потерялись (очередь пропала).
@@ -1357,7 +1363,7 @@ export function createChat(deps) {
     if (x.me) for (const c of Object.values(S.ch)) if (c.upl) c.upl = c.upl.filter(u => u.f !== fid);
     if (x.me) for (const g of Object.values(S.groups)) if (g.later) g.later = g.later.filter(([, p]) => !(p.f && typeof p.f === 'object' && p.f.i === fid));
     if (S.rf[fid]) doneFile(fid);
-    delete S.rf[fid];
+    delete S.rf[fid]; feeds.files.drop(fid);
     fileCache.delete(fid);
     blobs.del('f:' + fid).catch(() => {}); blobs.delPrefix('p:' + fid + ':').catch(() => {});
   }
@@ -1401,7 +1407,7 @@ export function createChat(deps) {
     return mid;
   }
   async function getFile(fid) { return typeof fid === 'string' && FILE_RE.test(fid) ? (fileCache.get(fid) || await blobs.get('f:' + fid)) : null; }
-  const incoming = fid => { const r = typeof fid === 'string' && Object.prototype.hasOwnProperty.call(S.rf, fid) ? S.rf[fid] : null; return r ? { got: r.got, n: r.n } : null; };
+  const incoming = fid => { const r = typeof fid === 'string' && Object.prototype.hasOwnProperty.call(S.rf, fid) ? S.rf[fid] : null; return r ? { got: r.got, n: r.n } : feeds.files.progress(fid); };
   // Грузовая очередь приходит в рукопожатии. Если её нет (чат заведён старой руной) — собеседник просит «qbr», когда
   // у него есть для нас файл: просьба уходит вместе с этим действием, ответ — как отчёт. Пропала у нас — сообщаем заново.
   async function ensureBulk() {
@@ -1536,11 +1542,13 @@ export function createChat(deps) {
       if (!!it.p === want) picks.push({ ch, it, w: it.w, wire: unb64(it.wire) });
     }
     for (const it of S.post || []) { if (picks.length >= P) break; picks.push({ post: it, w: it.w, wire: unb64(it.wire) }); }   // «пока» удалённым чатам
-    await planChunks(general, picks, P);
+    if (general.some(uploading)) await feeds.files.plan(picks, P - Math.floor((P - picks.length) / 2));   // файл в чат и файл в группу делят место поровну
+    await planChunks(general, picks, P); await feeds.files.plan(picks, P);
     if (mixOn && S.inbox && rnd() < coverP) {
       const dummy = () => ({ noise: 'dummy', w: b64u(randomBytes(32)), wire: randomBytes(BUCKETS[0]) });
       const mine = [S.inbox.w, ...list.flatMap(c => [c.rx && c.rx.w, c.rxb && c.rxb.w])].filter(Boolean);
       while (picks.length < P) picks.push(dummy());
+      picks.forEach((p, i) => { p.ord = i; });                // куски файла засчитываются по порядку, а уходят вперемешку
       for (let i = P; i < K; i++) picks.push(rnd() < 0.5 ? { noise: 'self', w: mine[Math.floor(rnd() * mine.length)], wire: randomBytes(BUCKETS[0]) } : dummy());
       shuffle(picks);
     }
@@ -1561,10 +1569,11 @@ export function createChat(deps) {
   async function renewNoise() { try { const old = S.noise; S.noise = await newQueue('noise'); S.noiseN = 0; delQueues('noise', [old.r]).catch(() => {}); } catch {} }
   async function settlePicks(picks, res) {
     const dirty = new Set(), reset = new Set(); let sent = 0, noiseBad = false;
-    for (let i = 0; i < picks.length; i++) {
+    for (const i of picks.map((_, i) => i).sort((a, b) => (picks[a].ord || 0) - (picks[b].ord || 0))) {
       const p = picks[i], r = res[i];
       if (p.noise) { if (p.noise === 'own') { S.noiseN = (S.noiseN || 0) + 1; if (r !== 'ok') noiseBad = true; } continue; }
       if (p.cover) continue;                                  // заполнитель ничего не ждёт
+      if (p.fu) { if (feeds.files.sent(p, r, dirty)) sent++; continue; }
       if (p.post) { if (r !== 'full') S.post = (S.post || []).filter(x => x !== p.post); continue; }   // ушло или адреса уже нет — больше не пробуем
       if (reset.has(p.ch)) continue;
       if (p.via && r === 'gone') { if (p.via === p.ch.txb) p.ch.txb = null; continue; }   // переложенное не дошло: уйдёт в другой такт
@@ -1733,6 +1742,7 @@ export function createChat(deps) {
   async function lanePicks(k) {
     const picks = [], blank = w => ({ noise: 'dummy', w: w || b64u(randomBytes(32)), wire: randomBytes(BUCKETS[0]) });
     if (k === 'noise') { if (rnd() < coverP) picks.push({ noise: 'own', w: S.noise.w, wire: randomBytes(BUCKETS[0]) }); return picks; }
+    if (k.startsWith('blob:')) { await feeds.files.plan(picks, slots(), k.slice(5)); return picks; }
     if (!k.startsWith('ch:')) { for (const it of S.post || []) if (picks.length < slots() && keyOfW(it) === k) picks.push({ post: it, w: it.w, wire: unb64(it.wire) }); return picks; }
     const ch = S.ch[k.slice(3)]; if (!ch) return picks;
     const n = sendsFast(k) ? shareOf(k) : 1;
@@ -1762,6 +1772,7 @@ export function createChat(deps) {
   function laneStart() {
     if (net.warm) for (let i = 0; i < net.lanes; i++) laneLoop('warm:' + i, () => LANE_WARM, () => true, () => net.warm(i, 45e3));
     for (const k of ['noise', ...Object.keys(S.ch).map(p => 'ch:' + p)]) laneLoop('>' + k, () => (sendsFast(k) ? LANE_HOT : LANE_IDLE), () => k === 'noise' || !!S.ch[k.slice(3)], () => laneSend(k));
+    for (const i of feeds.files.sending()) laneLoop('>blob:' + i, () => LANE_HOT, () => feeds.files.sending().includes(i), () => laneSend('blob:' + i));
     for (const k of new Set((S.post || []).map(keyOfW))) laneLoop('>' + k, () => LANE_HOT, () => (S.post || []).some(it => keyOfW(it) === k), () => laneSend(k));
   }
   // Сбой сети или полная память пройдут: письмо остаётся на сервере и придёт снова. Любая другая ошибка значит, что само письмо
@@ -2200,7 +2211,8 @@ export function createChat(deps) {
   function setReadReceipts(on) { S.readRcpt = !!on; if (!on) for (const ch of Object.values(S.ch)) ch.seenQ = []; persist(); }
 
   // ---------- каналы и группы на лентах (js/feeds.js) ----------
-  const feeds = createFeeds({ smallPic, state: () => S, prims, isTok, isKey, keysWork, shallow, b64, unb64, b64u, unb64u, cat, hex, te, td, now, emit, persist, net, laneNet, lanesOn, once, newBoxQueue: () => laneBorn('box:'), delBox: r => delQueues('box:' + r, [r]), laneLoop: (k, wanted, fire) => laneLoop(k, () => LANE_FEED, wanted, fire), block, unblock, cleanName, textOk, stickerOk, pinOf,
+  const feeds = createFeeds({ smallPic, state: () => S, prims, isTok, isKey, keysWork, shallow, b64, unb64, b64u, unb64u, cat, hex, te, td, now, emit, persist, net, laneNet, lanesOn, once, newBoxQueue: () => laneBorn('box:'), delBox: r => delQueues('box:' + r, [r]), laneLoop: (k, wanted, fire, fast) => laneLoop(k, () => (fast ? LANE_HOT : LANE_FEED), wanted, fire),
+    blobs, FILE_CHUNK, nChunks, padCount, partKey, prepFile, storeOwn, localF, fileOk, fileBytes, assemble, dropFile, unload: fid => fileCache.delete(fid), alive: () => !halted, block, unblock, cleanName, textOk, stickerOk, pinOf,
     histOf, addHist, saveHist, rid, enable, NetError, setRx, reactOk, dropHist: id => { for (const x of histOf(id)) dropFile(x); hist.delete(id); store.remove(HIST_PREFIX + id); uiForget(id); } });
   function inviteToFeed(id, peers) {
     const f = S.feeds && S.feeds[id]; if (!f) throw new Error('нет такой группы');

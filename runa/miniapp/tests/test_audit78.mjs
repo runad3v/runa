@@ -12,6 +12,7 @@ const src = f => fs.readFileSync(path.join(here, '..', 'js', f), 'utf8');
 fs.writeFileSync(path.join(evilDir, 'package.json'), '{"type":"module"}');
 fs.writeFileSync(path.join(evilDir, 'chat-core.js'), src('chat-core.js'));
 fs.copyFileSync(new URL('../js/media.js', import.meta.url), path.join(evilDir, 'media.js'));
+fs.writeFileSync(path.join(evilDir, 'feed-files.js'), src('feed-files.js'));
 fs.writeFileSync(path.join(evilDir, 'feeds.js'), src('feeds.js').replace('return { wipePackets,', `return {
   _post: (id, body) => postBody(F()[id], body),
   _raw: (w, note, x, k) => { const s = S(); s.post = (s.post || []).concat({ w, wire: b64(cat(Uint8Array.of(9), seal(JOIN_INFO, unb64(x), unb64(k), te.encode(JSON.stringify(note)), 4096 - 1 - 1132 - 16))) }); },
