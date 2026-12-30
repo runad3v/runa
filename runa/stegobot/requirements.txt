@@ -1,0 +1,6 @@
+aiogram>=3.7,<4
+cryptography>=44.0
+pillow>=10.0
+numpy>=1.24
+kyber-py>=1.0          # ML-KEM-768 (пост-квантовый обмен ключами, FIPS 203)
+aiohttp-socks>=0.8     # только если нужен прокси (proxy.txt)

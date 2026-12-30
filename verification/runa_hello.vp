@@ -1,0 +1,74 @@
+// runa: кто прислал рукопожатие. Доказательство отправителя (tag, hsTag в app.html) для Verifpal.
+//
+// Одна сессия (--sessions 1): свойство держится — чужому tag не составить.
+// Две сессии: находится единственная атака — ПОВТОР настоящего рукопожатия. Сама криптография его не отличит (у Боба нет случайного
+// числа в первом сообщении), поэтому код помнит виденные рукопожатия: общий журнал S.seen и журнал самого канала ch.hs
+// (js/chat-core.js, onInbox). Проверка кодом: runa/miniapp/tests/test_audit.mjs, раздел 5.
+
+attacker[active]
+
+principal Alice[
+	knows public i_sk, i_rk, i_hs, i_mk
+	knows private ax, akd              // постоянные ключи Алисы: X25519 и ML-KEM
+	gax = PUBKEY(ax)
+	aek = PUBKEY(akd)
+]
+principal Bob[
+	knows public i_sk, i_rk, i_hs, i_mk
+	knows private bx, bkd              // постоянные ключи Боба
+	gbx = PUBKEY(bx)
+	bek = PUBKEY(bkd)
+]
+
+// Бандлы подлинные: их принёс одноразовый код или сверка отпечатков (квадратные скобки — подменить нельзя)
+Bob -> Alice: [gbx], [bek]
+Alice -> Bob: [gax], [aek]
+
+// 1. Рукопожатие (hello): pqxdhInitiator, hsTag и первый шаг храповика. Внутри — адреса и ключи очередей, текста человека тут нет
+principal Alice[
+	generates e, r, d1, tok, n1
+	ge = PUBKEY(e)
+	ss, ct = KEM_ENCAP(bek, r)
+	sk = HKDF(nil, HASH(ss, DH_KEX(gbx, e)), i_sk)
+	gd1 = PUBKEY(d1)
+	rk1, ck1 = HKDF(sk, DH_KEX(gbx, d1), i_rk)
+	tag = MAC(HKDF(nil, DH_KEX(gbx, ax), i_hs), HASH(HASH(gax, aek), HASH(gbx, bek), ge, ct))
+	c1 = AEAD_ENC(MAC(ck1, i_mk), n1, tok, HASH(tag, ge, ct, gd1))
+]
+Alice -> Bob: tag, ge, ct, gd1, n1, c1
+
+// 2. Боб отвечает («ok»): новый ключ храповика
+principal Bob[
+	bss = KEM_DECAP(bkd, ct)
+	bsk = HKDF(nil, HASH(bss, DH_KEX(ge, bx)), i_sk)
+	brk1, bck1 = HKDF(bsk, DH_KEX(gd1, bx), i_rk)
+	// Кто отправил, доказывает только tag. В коде он сверяется сразу после расшифровки, и до обеих проверок наружу не уходит ничего,
+	// поэтому порядок двух проверок в модели не важен
+	_ = ASSERT(MAC(HKDF(nil, DH_KEX(gax, bx), i_hs), HASH(HASH(gax, aek), HASH(gbx, bek), ge, ct)), tag)?
+	tok_b = AEAD_DEC(MAC(bck1, i_mk), n1, c1, HASH(tag, ge, ct, gd1))?
+	generates d2, okm, n2
+	gd2 = PUBKEY(d2)
+	brk2, bck2 = HKDF(brk1, DH_KEX(gd1, d2), i_rk)
+	c2 = AEAD_ENC(MAC(bck2, i_mk), n2, okm, gd2)
+]
+Bob -> Alice: gd2, n2, c2
+
+// 3. Первое сообщение человека уходит только после ответа (до него оно ждёт на устройстве)
+principal Alice[
+	ark2, ack2 = HKDF(rk1, DH_KEX(gd2, d1), i_rk)
+	okm_a = AEAD_DEC(MAC(ack2, i_mk), n2, c2, gd2)?
+	generates d3, text, n3
+	gd3 = PUBKEY(d3)
+	rk3, ck3 = HKDF(ark2, DH_KEX(gd2, d3), i_rk)
+	c3 = AEAD_ENC(MAC(ck3, i_mk), n3, text, gd3)
+]
+Alice -> Bob: gd3, n3, c3
+
+principal Bob[
+	brk3, bck3 = HKDF(brk2, DH_KEX(gd3, d2), i_rk)
+	text_b = AEAD_DEC(MAC(bck3, i_mk), n3, c3, gd3)?
+]
+
+queries[
+	authentication? Alice -> Bob: tag
+]

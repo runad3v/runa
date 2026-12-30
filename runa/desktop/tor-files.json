@@ -1,0 +1,23 @@
+{
+ "android": {
+  "arm64-v8a/liblyrebird.so": "7386c845289e1df7ac0f8c143b9492e04d215971e4e812906c669080a7533f71",
+  "arm64-v8a/libtor.so": "21a1fe7c9fe71a8895adf4b60d0491173e043c40ad63905a2f86b22ef26c0822",
+  "armeabi-v7a/liblyrebird.so": "ef4ed93b9d2a21d3ce3d236300a32747b8eff08842a2ccec6c5157bcee0b8762",
+  "armeabi-v7a/libtor.so": "7dcd7295398eca634ecff5b9ca4159dcb1df8f736e4c278b55df46ea68fc94b6",
+  "x86_64/liblyrebird.so": "9f18e44bc0d1a2f7c4c7961276af70578fe9484e61c9895c7e6b7b14875b5360",
+  "x86_64/libtor.so": "76c99ae24af20661af40f91c5cd69244364dd12565bd73d439e498de3b2e4376"
+ },
+ "windows": {
+  "LICENSE-conjure.txt": "0522541e3505d6669334f6eb488d4fde9c4af2234daec13170a0cf4d46d99e92",
+  "LICENSE-libevent.txt": "ff02effc9b331edcdac387d198691bfa3e575e7d244ad10cb826aa51ef085670",
+  "LICENSE-lyrebird.txt": "93cc0affdffdaed8abca7e19b74fe31c3268d8117ddc45506872a300f77d166b",
+  "LICENSE-openssl.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+  "LICENSE-tor.txt": "5dc29ea302cc75db6db4a7c88d7b5d4638b4e0f5f1d2e6d21ce71f707470b766",
+  "LICENSE-zlib.txt": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+  "data/geoip": "7a86edc26ee017a58775a5370b0d27274203288c860134aae23b7fc6ca35801b",
+  "data/geoip6": "f0ebeade3ff4859d5508654417be7dfd6e93c6570f9aa491399a95c46199e263",
+  "pt/lyrebird.exe": "a4db7e0d98079297231b804dee9f530face815bc1127b19636a158eef77a417c",
+  "pt/pt_config.json": "3f11d303c30191b3b1d382b9badd882d87fd87550d061f7d25a1b31226fc9b75",
+  "tor.exe": "67a4e82af0ff88e04d0cda06d185ce9f140001f182d485295f6e0442925abf43"
+ }
+}

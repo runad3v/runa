@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>runa</title>
+<link rel="stylesheet" href="/fonts/fonts.css?v=2">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0a;--ink:#ece7da;--mid:#a9a497;--dim:#6e6b62;--line:#26251f}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:var(--bg);color:var(--ink);font:14px/1.6 'IBM Plex Mono',Consolas,monospace;display:flex;flex-direction:column;padding:34px 34px 26px;user-select:none}
+h1{margin:0;font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:1}
+.sub{margin:8px 0 26px;color:var(--mid)}
+#log{flex:1;overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0;font-size:13px;color:var(--mid)}
+#log div{white-space:pre-wrap}
+#log b{color:var(--ink);font-weight:600}
+#log .bad{color:#e8968c}
+.bar{height:6px;margin:14px 0 0;border:1px solid var(--line);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ink);transition:width .3s}
+.opt{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:12px;color:var(--mid);cursor:pointer}
+.opt input{accent-color:var(--ink);width:15px;height:15px;margin:0}
+.box{display:none;margin-top:16px}
+.box.on{display:block}
+.box p{margin:0 0 12px;color:var(--mid)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{min-height:40px;padding:0 14px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);font:500 13px inherit;cursor:pointer}
+button.main{background:var(--ink);color:var(--bg)}
+button:hover{background:var(--ink);color:var(--bg)}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+textarea{width:100%;height:84px;margin:10px 0;background:#121210;color:var(--ink);border:1px solid var(--line);font:12px/1.5 inherit;padding:8px;resize:none}
+.cur::after{content:'';display:inline-block;width:.55em;height:1em;margin-left:3px;background:var(--ink);vertical-align:-.15em;animation:b 1s steps(1) infinite}
+@keyframes b{50%{opacity:0}}
+</style>
+</head>
+<body>
+<h1>runa</h1>
+<p class="sub">подключаюсь через tor. ip никуда не уходит напрямую.</p>
+<div id="log" aria-live="polite"></div>
+<div class="bar" aria-hidden="true"><i id="bar"></i></div>
+<label class="opt"><input type="checkbox" id="shield"> прятать окно руны от записи и скриншотов экрана</label>
+<label class="opt"><input type="checkbox" id="autostart"> запускать вместе с windows (в фоне, без окна)</label>
+<div class="box" id="guardBox">
+<p id="guardText"></p>
+<div class="row"><button class="main" id="guardGo" type="button">всё равно открыть</button><button id="guardQuit" type="button">выйти</button></div>
+</div>
+<div class="box" id="failBox">
+<p>tor не подключился. если провайдер его режет, помогут мосты.</p>
+<div class="row">
+<button class="main" data-b="auto" type="button">ещё раз, авто</button>
+<button data-b="snowflake" type="button">snowflake</button>
+<button data-b="obfs4" type="button">obfs4</button>
+<button data-b="meek" type="button">meek</button>
+</div>
+<textarea id="custom" spellcheck="false" placeholder="свои мосты: по строке (obfs4 …, webtunnel …)"></textarea>
+<div class="row"><button id="customGo" type="button">подключиться через свои мосты</button></div>
+</div>
+<script src="/_desk/status.js"></script>
+</body>
+</html>

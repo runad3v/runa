@@ -1,0 +1,7 @@
+{
+ "cred": "https://api.lowvisibility.net/cred",
+ "urls": [
+  "turn:65.20.114.31:3478?transport=udp",
+  "turn:65.20.114.31:3478?transport=tcp"
+ ]
+}
