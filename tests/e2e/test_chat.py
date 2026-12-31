@@ -98,6 +98,8 @@ try:
         a.fill('#textIn', 'боря')
         a.click('#textOk')
         r.ok('переименование', a.inner_text('#convName') == 'боря')
+        a.wait_for_timeout(600)
+        r.ok('снег на фоне открытого чата идёт только зимой', a.evaluate("(() => { const c = document.querySelector('#convWall .snow'), d = c.width && c.height ? c.getContext('2d').getImageData(0, 0, c.width, c.height).data : []; return d.some((v, i) => i % 4 === 3 && v > 0) === RunaSnow.season; })()"))
         say(a, 'как слышно?')
         b.wait_for_selector('#convLog .bub.them:has-text("как слышно?")', timeout=60000)
         r.ok('боря получил', True)

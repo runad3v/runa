@@ -134,6 +134,35 @@ with tempfile.TemporaryDirectory() as tmp, DevServer() as url, sync_playwright()
     a.click('#lookSeg button[data-look="term"]')
     a.wait_for_timeout(500)
 
+    r.section('2б. снег в чатах: только зимой, выключается, не мешает')
+    DRAWN = "s => { const c = document.querySelector(s); if (!c || !c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; }"
+    for day, motion_, want in (('2027-01-10', 'no-preference', True), ('2027-01-11', 'no-preference', False), ('2027-01-10', 'reduce', False)):
+        cw, w = new_client(br, url, problems, 'снег', reduced_motion=motion_)
+        cw.add_init_script("{ const D = Date, shift = new D('%sT12:00:00').getTime() - D.now(); window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + shift); } }; }" % day)
+        open_app(w, url)
+        sub(w, 'look')
+        w.wait_for_timeout(700)
+        n, sw_ = w.evaluate(DRAWN, '.look-prev .snow'), w.locator('#lookBox input[aria-label="снег в чатах"]')
+        r.ok(f'{day}, {motion_}: снег ' + ('идёт' if want else 'не идёт'), (n > 0) == want, str(n))
+        r.ok(f'{day}, {motion_}: выключатель ' + ('есть' if day < '2027-01-11' else 'спрятан'), sw_.count() == (1 if day < '2027-01-11' else 0))
+        if want:
+            for look_ in ('term', 'classic', 'clean'):
+                w.click(f'#lookSeg button[data-look="{look_}"]')
+                w.wait_for_timeout(900)
+                r.ok(f'вид {look_}: снег идёт, выключатель на месте', w.evaluate(DRAWN, '.look-prev .snow') > 0 and sw_.count() == 1)
+            w.click('#t-chats')
+            w.wait_for_timeout(300)
+            all_, corner = w.evaluate("""async () => {
+              const c = document.createElement('canvas'), box = document.createElement('div'); box.className = 'wall'; box.style.cssText = 'position:fixed;inset:0'; c.className = 'snow'; box.append(c); document.body.append(box); RunaSnow.chat(c);
+              const wait = ms => new Promise(r => setTimeout(r, ms)); await wait(500); box.style.display = 'none'; await wait(300); box.style.display = ''; await wait(500);
+              const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, k = c.width / c.clientWidth; let all = 0, corner = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) { const n = (i - 3) / 4, x = n % c.width / k, y = Math.floor(n / c.width) / k; all++; corner += x < 40 && y < 40; } box.remove(); return [all, corner]; }""")
+            r.ok('чат закрыли и открыли: снежинки не сбились в угол', all_ > 0 and corner < all_ * .12, f'{corner} из {all_}')
+            sub(w, 'look')
+            w.evaluate("document.querySelector('#lookBox input[aria-label=\"снег в чатах\"]').click()")
+            w.wait_for_timeout(500)
+            r.ok('выключили — снега нет, выбор запомнен', w.evaluate(DRAWN, '.look-prev .snow') == 0 and w.evaluate("JSON.parse(localStorage.getItem('runa_prefs_v1')).snow === false"))
+        cw.close()
+
     r.section('3. касание не меньше 44 пикселей, без горизонтальной прокрутки')
     for name in TABS:
         tabbed(a, name)

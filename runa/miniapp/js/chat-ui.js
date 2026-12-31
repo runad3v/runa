@@ -1,6 +1,6 @@
 // runa: интерфейс чатов и групп. Логика и криптография — в chat-core.js, здесь только экран и ритм опроса.
-import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=83';   // версия в адресе: см. sw.js
-import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=83';
+import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=84';   // версия в адресе: см. sw.js
+import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=84';
 import { PACK } from '../stickers/pack.js';
 
 const SLOT_MS = 1500;   // ровный ритм: одна запись и один опрос раз в ~1,5 с, независимо от того, пишешь ли ты
@@ -150,7 +150,7 @@ export function mountChat(app, mailboxUrl) {
   // воркер не загрузился — всё ожидающее переходит на обычный таймер: ритм не встаёт
   const waits = new Map();
   let ticker = null, laneTimer = 0;
-  try { ticker = new Worker('./js/beat.js?v=83'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
+  try { ticker = new Worker('./js/beat.js?v=84'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
   function later(id, f, ms) {
     if (!ticker) return setTimeout(f, ms);
     waits.set(id, f); ticker.postMessage({ id, ms });
@@ -741,12 +741,14 @@ export function mountChat(app, mailboxUrl) {
     const ch = Object.values(core.state.ch).find(c => core.chatId(c.peer) === id);
     return ch ? { ch } : null;
   }
+  const snow = RunaSnow.chat($('#convWall .snow'));
   let replyTo = null;                                        // {id, s, mine, who} — на что отвечаем
   function openConv(id) {
     if (openId !== id) dropUrls();
     openId = id; replyTo = null; if (seeing()) core.markRead(id);
     $('#conv').hidden = false; document.body.classList.add('in-conv');
     RunaFx.mesh.add($('#convWall canvas'));
+    snow.wake();
     $('#convLog').replaceChildren();                           // новый разговор: без анимации старых пузырей и сразу внизу
     { const h0 = core.history(id), l0 = h0[h0.length - 1]; if (l0) lastSeen.set(id, l0.id + (l0.me ? 'm' : 't')); }
     renderReply(); renderConv(); renderList();

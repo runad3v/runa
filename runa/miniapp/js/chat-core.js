@@ -1,7 +1,7 @@
 // runa: ядро постоянных чатов и групп. Без DOM: всё внешнее приходит через deps, поэтому тестируется в node.
 // Протокол и границы: docs/08-mailbox-design.md. Сообщения — обычные рэтчет-блобы v5 внутри внешнего слоя очереди.
-import { createFeeds, PERMS as FEED_PERMS, PERM_LABEL } from './feeds.js?v=83';
-import { smallPic } from './media.js?v=83';
+import { createFeeds, PERMS as FEED_PERMS, PERM_LABEL } from './feeds.js?v=84';
+import { smallPic } from './media.js?v=84';
 export const BUCKETS = [4096];   // один размер на всё: длинное сообщение режется на части, по трафику его не отличить
 const LEGACY = [4096, 16384, 65536];   // только для перешифровки неотправленного, которое осталось от старой версии
 export const GROUP_MAX = 8;

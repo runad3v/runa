@@ -221,6 +221,7 @@ body.in-conv .nav{transform:translateY(160%)}
 #conv{padding:0;background:var(--bg);overflow:hidden}
 #conv .wall{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .wall canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s}
+.wall canvas.snow{opacity:1;color:var(--ink);transition:none}
 .wall .photo{position:absolute;inset:-30px;background-size:cover;background-position:center;opacity:0;transition:opacity .5s;filter:blur(var(--pb,6px)) brightness(var(--pd,.65))}
 .wall::after{content:"";position:absolute;inset:0;background-image:var(--wall-img);background-size:var(--wall-size)}
 [data-wall="mesh"] .wall canvas{opacity:var(--wall-a,1)}

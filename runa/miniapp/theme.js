@@ -146,7 +146,7 @@
     presets: PRESET, names: NAMES, walls: WALLS, phosphors: PHOS, phosNames: PHOS_NAMES, palette: palette, hex: hex, lch: lch, rgb: rgb, accent: accent,
     get: function () {
       return { look: look(), phos: phos(), mine: MINE.indexOf(p.mine) >= 0 ? p.mine : 'fill', dots: DOTS.indexOf(p.dots) >= 0 ? p.dots : 'normal', crt: !!p.crt, accent: p.accent === 'custom' ? 'custom' : PRESET[p.accent] ? p.accent : 'indigo', acc: accent(), theme: themeRaw() === 'auto' ? 'auto' : themeName(), wall: wall(),
-        size: clamp(+p.size || 16, 13, 21), radius: radius(), glass: clamp(p.glass === undefined ? 24 : +p.glass, 0, 40), refr: p.refr === undefined ? true : !!p.refr, calm: !!p.calm,
+        size: clamp(+p.size || 16, 13, 21), radius: radius(), glass: clamp(p.glass === undefined ? 24 : +p.glass, 0, 40), refr: p.refr === undefined ? true : !!p.refr, calm: !!p.calm, snow: p.snow !== false,
         pb: clamp(p.pb === undefined ? 6 : +p.pb, 0, 30), pd: clamp(p.pd === undefined ? 35 : +p.pd, 0, 80), snd: p.snd !== false, sndq: p.sndq !== false,
         lock: ['now', '1', '2', '5', '15'].indexOf(String(p.lock)) >= 0 ? String(p.lock) : '2' };
     },

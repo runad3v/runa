@@ -57,6 +57,17 @@ CONTRAST = r"""(() => {
   return [n, bad];
 })()"""
 COLS = "new Set([...document.querySelectorAll('.shots figure')].map(f => Math.round(f.getBoundingClientRect().left))).size"
+# на телефоне знак стоит над названием, на широком экране — правее текста: яркие символы холста не попадают под буквы
+CLEAR = r"""(() => {
+  const cv = document.getElementById('ascii'), c = cv.getBoundingClientRect(), k = cv.width / c.width, g = cv.getContext('2d');
+  const boxes = e => { if (e.matches('li, a')) return [e.getBoundingClientRect()]; const t = document.createRange(); t.selectNodeContents(e); return [...t.getClientRects()]; };
+  return [...document.querySelectorAll('.lead h1 span, .lead .tag, .lead .sub, .lead .tech li, .lead .acts a')].every(e => boxes(e).every(b => {
+    const cut = e.closest('h1') ? b.height * .2 : 0;   // над буквами названия есть пустое место строки
+    const d = g.getImageData((b.left - c.left) * k, (b.top + cut - c.top) * k, b.width * k, (b.height - cut) * k).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 90) return false;
+    return true;
+  }));
+})()"""
 VISIBLE = "s => { const e = document.querySelector(s); return !!e && e.checkVisibility(); }"
 
 
@@ -143,7 +154,7 @@ def motion(br, url, path):
 
 
 def look(br, url, path, tag):
-    for w, h, cols in ((1280, 900, 2), (390, 844, 2), (360, 740, 2), (340, 700, 1)):
+    for w, h, cols in ((1920, 1080, 4), (1280, 900, 4), (1024, 768, 4), (390, 844, 2), (360, 740, 2), (340, 700, 1)):
         ctx, page = page_of(br, viewport={'width': w, 'height': h}, reduced_motion='reduce')
         page.goto(url + path)
         r.ok(f'{path} {w}px: раздел свёрнут, кадры не грузятся', not page.evaluate("document.getElementById('show').open") and not any('/shots/' in x for x in page.asked))
@@ -153,6 +164,9 @@ def look(br, url, path, tag):
         wait_js(page, "[...document.querySelectorAll('.shots img')].every(i => i.complete && i.naturalWidth === 780)")
         r.ok(f'{path} {w}px: кадров в строке {cols}', page.evaluate(COLS) == cols, str(page.evaluate(COLS)))
         r.ok(f'{path} {w}px: страница не шире экрана', page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        r.ok(f'{path} {w}px: первая строка описания вровень с остальными', page.evaluate("(() => { const x = s => { const c = document.createRange(); c.selectNodeContents(document.querySelector(s)); return [...c.getClientRects()].map(b => Math.round(b.left)); }; return new Set([...x('.lead .tag'), ...x('.lead .sub')]).size; })()") == 1)
+        r.ok(f'{path} {w}px: за текстом и кнопками нет чёрной заливки', page.evaluate("[...document.querySelectorAll('.lead *:not(.main):not(.main *), .top *')].every(e => getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)' || e.matches('.rel i'))"))
+        r.ok(f'{path} {w}px: знак не лежит на тексте и кнопках', page.evaluate(CLEAR), str(page.evaluate(CLEAR)))
         if w in (1280, 390):
             page.evaluate("document.querySelectorAll('details.fold').forEach(d => { if (!d.open) d.querySelector('summary').click(); })")
             page.wait_for_timeout(500)
@@ -182,6 +196,22 @@ def look(br, url, path, tag):
     r.ok(f'{path}: запросы только к себе и своему журналу', all(re.match(re.escape(url) + r'/|https://api\.lowvisibility\.net/r/journal$|data:', x) for x in page.asked), str([x for x in page.asked if not x.startswith(url)][:3]))
     r.ok(f'{path}: ошибок в скриптах нет', not page.errs, str(page.errs[:2]))
     ctx.close()
+
+
+def winter(br, url, path, tag):
+    DRAWN = "s => { const c = document.querySelector(s), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; }"
+    for day, motion_, want in (('2027-01-10', 'no-preference', True), ('2026-12-20', 'no-preference', True), ('2027-01-11', 'no-preference', False), ('2026-12-19', 'no-preference', False), ('2027-01-10', 'reduce', False)):
+        ctx, page = page_of(br, reduced_motion=motion_)
+        ctx.add_init_script("{ const D = Date, at = new D('%sT12:00:00').getTime(); window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(at); } }; }" % day)
+        page.goto(url + path)
+        page.wait_for_timeout(900)
+        n = page.evaluate(DRAWN, '#snow')
+        r.ok(f'{path} {day}, {motion_}: снег ' + ('идёт' if want else 'не идёт'), (n > 0) == want, str(n))
+        if want:
+            top = page.evaluate("document.elementFromPoint(640, 450).id")
+            r.ok(f'{path} {day}: снег не мешает нажимать', top != 'snow', top)
+        r.ok(f'{path} {day}: ошибок нет', not page.errs, str(page.errs[:2]))
+        ctx.close()
 
 
 def nojs(br, url, path, tag):
@@ -236,6 +266,7 @@ with DevServer() as url, sync_playwright() as p:
         devices(br, url, path)
         motion(br, url, path)
         look(br, url, path, tag)
+        winter(br, url, path, tag)
         nojs(br, url, path, tag)
     r.section('приложение без javascript')
     app_nojs(br, url)

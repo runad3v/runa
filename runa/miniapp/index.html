@@ -7,19 +7,20 @@
 <meta name="description" content="руна — мессенджер без номера, почты и имени. сообщения шифруются на устройстве и тонут в ровном потоке пакетов.">
 <meta name="theme-color" content="#0b0b0a">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-nZBnLF8EsKCMPaRgEy33oQFP2hI3WJGDeZaXzrvqA2o=' 'sha256-CEwSHcLihWqG9ogLsPXtldFHgV7ssAsDX7xLcTPpyXU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-nZBnLF8EsKCMPaRgEy33oQFP2hI3WJGDeZaXzrvqA2o=' 'sha256-AdSL1V0ipnTyxegKxutiW+i6eyowfbYBHdYd3bIw81A='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.lowvisibility.net; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="alternate" hreflang="en" href="en.html?about">
-<script src="./js/loader.js?v=83" data-guard></script>
+<script src="./js/loader.js?v=84" data-guard></script>
+<script src="./js/snow.js?v=84"></script>
 <script>document.documentElement.classList.add('js');(function f(){var h=location.hash,q=location.search,go=/^#[a-z]+=/.test(h)||/[?&]m=/.test(q);if(!go&&!/[?&]about\b/.test(q))try{for(var i=0;i<localStorage.length;i++)if(/^runa_/.test(localStorage.key(i))){go=true;break}}catch(e){}if(go)location.replace('app.html'+q+h);else if(!f.on){f.on=1;addEventListener('hashchange',f)}})();</script>
 <link rel="stylesheet" href="./fonts/fonts.css?v=2">
 <style>
 :root{color-scheme:dark;--bg:#0b0b0a;--ink:#ece7da;--mid:#a9a497;--dim:#807d72;--line:#26251f;--inv:#0b0b0a}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;overflow-x:clip;-webkit-font-smoothing:antialiased}
+body{margin:0;color:var(--ink);font:15px/1.6 'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;overflow-x:clip;-webkit-font-smoothing:antialiased}
 ::selection{background:var(--ink);color:var(--inv)}
 a{color:inherit}
 a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
@@ -32,7 +33,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset
 .lang{padding:6px 10px;font-size:13px;color:var(--dim);text-decoration:none;border:1px solid transparent}
 .lang:hover{color:var(--ink);border-color:var(--line)}
 .note{margin:12px 0 0;font-size:12px;color:var(--dim)}
-.rel{display:inline-flex;align-items:center;gap:9px;font-size:13px;color:var(--mid);text-decoration:none;padding:6px 10px;border:1px solid var(--line);background:rgba(11,11,10,.72)}
+.rel{display:inline-flex;align-items:center;gap:9px;font-size:13px;color:var(--mid);text-decoration:none;padding:6px 10px;border:1px solid var(--line)}
 .rel:hover{color:var(--ink);border-color:var(--dim)}
 .rel i{width:7px;height:7px;border-radius:50%;border:1px solid var(--mid)}
 .rel.ok i{background:var(--ink);border-color:var(--ink)}
@@ -42,12 +43,12 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset
 .lead{position:absolute;left:0;right:0;bottom:0;z-index:2;padding-bottom:clamp(22px,5vh,48px);pointer-events:none}
 .lead .box>*{pointer-events:auto}
 h1{margin:0;font-weight:700;font-size:clamp(64px,11vw,148px);line-height:.86;letter-spacing:-.045em}
-h1 span{padding:0 .06em .02em}
-.tag{margin:18px 0 0;font-size:clamp(16px,1.6vw,19px);font-weight:500;max-width:40ch}
-.tag span,.sub span{padding:1px .25em}
-.sub{margin:8px 0 0;max-width:52ch;color:var(--mid);font-size:14px}
+h1 span{margin-left:-.055em}
+#snow{position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none}
+.tag{margin:18px 0 0;font-size:clamp(16px,1.6vw,19px);font-weight:500}
+.sub{margin:10px 0 0;max-width:min(56ch,100%);color:var(--mid);font-size:14px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
-.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 18px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);text-decoration:none;font:500 15px/1 inherit;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 18px;border:1px solid var(--ink);background:none;color:var(--ink);text-decoration:none;font:500 15px/1 inherit;white-space:nowrap}
 @media(hover:hover){.btn:hover{background:var(--ink);color:var(--inv)}}
 .btn.main{background:var(--ink);color:var(--inv)}
 @media(hover:hover){.btn.main:hover{background:var(--bg);color:var(--ink)}}
@@ -74,7 +75,7 @@ html{scroll-padding-top:16px}
 .fcol a.quiet{color:var(--dim)}
 .fcol a.rep{line-height:1.35}.rep small{display:block;font-size:11px;color:var(--dim)}
 .fi-tx{display:flex;flex-direction:column;line-height:1.2}.fi .adm{font-size:10.5px;color:var(--dim)}
-.keeps{margin:14px 0 0;font-size:13px;line-height:1.55;color:var(--dim)}.keeps b{color:var(--ink);font-weight:600}
+.keeps{margin:36px 0 0;max-width:92ch;font-size:13px;line-height:1.55;color:var(--dim)}.keeps b{color:var(--ink);font-weight:600}
 .fsub{font-size:12px;color:var(--dim)}.nw{white-space:nowrap}
 .fsub a{color:var(--dim)!important;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);border:0!important}
 .fbrand p{margin:0;max-width:34ch;line-height:1.55}
@@ -93,7 +94,8 @@ html{scroll-padding-top:16px}
 .meta a.quiet{color:var(--dim);text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .copy{background:none;border:0;padding:0;color:var(--mid);font:inherit;text-decoration:underline;cursor:pointer;min-height:24px}
 .copy:hover{color:var(--ink)}
-@media(max-width:520px){.hero{height:auto;min-height:max(94svh,720px)}.btn{flex:1 1 100%}.btn small{margin-left:auto}.rel .fp{display:none}}
+@media(min-width:900px){.lead .sub{max-width:min(56ch,46vw)}.lead .tech{max-width:min(640px,46vw)}}
+@media(max-width:520px){.lead{position:relative;padding-top:clamp(240px,34svh,300px)}.lead .box{display:flex;flex-direction:column}.tech{order:1;margin-top:22px}.hero{height:auto;min-height:max(94svh,720px)}.btn{flex:1 1 100%}.btn small{margin-left:auto}.rel .fp{display:none}}
 @media(prefers-reduced-motion:reduce){.feat li,.vrow,.dtab,.dcur{transition:none}.pk{display:none}}
 .get{padding-top:clamp(56px,9vh,96px);padding-bottom:clamp(40px,6vh,64px)}
 .dev{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:30px;border:1px solid var(--line)}
@@ -141,8 +143,9 @@ html{scroll-padding-top:16px}
 .qr[hidden]{display:none}
 @media(max-width:820px){.gwrap{grid-template-columns:minmax(0,1fr);gap:0}.qr,.hint{display:none!important}.dtab{align-items:center;gap:9px;padding:14px 4px 12px}.dtab span{font-size:12px}.dtab .seg{gap:2px}.dtab .seg s{width:7px}}
 @media(prefers-reduced-motion:reduce){.pane.on{animation:none}.dcur{transition:none}}
-.tech{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;max-width:62ch}
-.tech span{padding:3px 8px;border:1px solid var(--line);background:rgba(11,11,10,.85);font-size:11.5px;color:var(--mid);white-space:nowrap}
+.tech{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:18px 0 0;padding:0;max-width:640px}
+.tech li{padding:3px 8px;border:1px solid var(--line);font-size:11.5px;color:var(--ink);white-space:nowrap}
+.tech i{margin-right:.7em;font-style:normal;color:var(--dim)}
 .bx{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;letter-spacing:0;text-transform:none}
 .sx{font-weight:600;font-size:14px}
 .mx{font-weight:500;font-size:14px;letter-spacing:.02em}
@@ -191,17 +194,15 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 .pk{position:absolute;z-index:2;top:11px;left:0;width:9px;height:9px;background:var(--ink);opacity:0}
 .flow.run .pk{animation:pk 5.2s cubic-bezier(.45,0,.55,1) infinite}
 @keyframes pk{0%{left:0;opacity:0}6%{opacity:1}88%{opacity:1}100%{left:calc(100% - 9px);opacity:0}}
-.chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:40px 0 0;padding:0}
-.chips li{padding:6px 11px;border:1px solid var(--line);font-size:12px;color:var(--mid)}
 @media(max-width:900px){.vhead,.vrow{grid-template-columns:minmax(0,12ch) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:14px}.feat{grid-template-columns:repeat(2,minmax(0,1fr))}.flow{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:36px}.flow::before,.pk{display:none}}
-@media(max-width:620px){.vpick{display:flex}.vhead{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:10px 0}.vhead>span:first-child{display:none}.vrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px;padding:14px 0}.vk{grid-column:1/-1;font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--dim)}.vr,.vx{font-size:13px;gap:8px}.vtab[data-cmp=simplex] [data-n=matrix],.vtab[data-cmp=matrix] [data-n=simplex]{display:none}.tech span{font-size:11px}
+@media(max-width:620px){.vpick{display:flex}.vhead{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:10px 0}.vhead>span:first-child{display:none}.vrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px;padding:14px 0}.vk{grid-column:1/-1;font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--dim)}.vr,.vx{font-size:13px;gap:8px}.vtab[data-cmp=simplex] [data-n=matrix],.vtab[data-cmp=matrix] [data-n=simplex]{display:none}.tech li{font-size:11px}
 .feat{grid-template-columns:minmax(0,1fr)}.feat li{padding:18px 16px}
 .flow{grid-template-columns:minmax(0,1fr);row-gap:0}.flow::before{display:block;left:15px;right:auto;top:0;bottom:0;width:1px;height:auto}
 .flow li{display:grid;grid-template-columns:31px minmax(0,1fr);gap:2px 16px;padding:0 0 22px}.flow i{grid-row:span 2}.flow b{margin-top:4px}.flow li span{margin-top:2px}
 .flow .pk{display:block;left:11px;top:0}.flow.run .pk{animation:pkv 5.2s cubic-bezier(.45,0,.55,1) infinite}}
 @keyframes pkv{0%{top:11px;opacity:0}6%{opacity:1}88%{opacity:1}100%{top:calc(100% - 40px);opacity:0}}
 .nojs{color:var(--mid)}
-.js .nojs,.js .pname,:root:not(.js) :is(.onlyjs,.copy,.dev,.vpick,#ascii,.pk){display:none!important}
+.js .nojs,.js .pname,:root:not(.js) :is(.onlyjs,.copy,.dev,.vpick,#ascii,#snow,.pk){display:none!important}
 :root:not(.js) svg{display:none}
 :root:not(.js) .feat li{grid-template-columns:minmax(0,1fr)}
 :root:not(.js) .feat :is(b,span){grid-column:1}
@@ -213,13 +214,14 @@ section:has(>.box>.fold:not(.is-open)){padding-block:clamp(28px,4.5vh,44px)}
 :root:not(.js) .fold[open] .chev::before{transform:translate(-50%,-30%) rotate(225deg)}
 :root:not(.js) section:has(>.box>.fold[open]){padding-block:clamp(48px,8vh,84px)}
 .pname{margin:0;font-size:clamp(18px,2vw,22px);font-weight:600}
-.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 20px;max-width:560px}
+.shots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px clamp(16px,2vw,28px)}
 .shots figure{margin:0}
 .shots a{display:block;border:1px solid var(--line);cursor:zoom-in}
 .shots img{display:block;width:100%;height:auto}
-.shots figcaption{margin-top:10px;font-size:12px;line-height:1.5;color:var(--dim)}
+.shots figcaption{margin-top:12px;font-size:12.5px;line-height:1.5;color:var(--mid)}
+.shots figcaption b{display:block;margin-bottom:2px;font-size:15px;font-weight:600;color:var(--ink)}
 @media(hover:hover){.shots a{transition:border-color .2s}.shots a:hover{border-color:var(--mid)}}
-@media(max-width:620px){.shots{gap:24px 14px}}
+@media(max-width:760px){.shots{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 14px}}
 @media(max-width:359.98px){.shots{grid-template-columns:minmax(0,1fr)}}
 .zoom{max-width:none;max-height:none;margin:auto;padding:0;border:0;background:none;color:var(--ink);text-align:center}
 .zoom::backdrop{background:rgba(11,11,10,.94)}
@@ -232,18 +234,20 @@ html:has(.zoom[open]){overflow:hidden;scrollbar-gutter:stable}
 </style>
 </head>
 <body>
+<canvas id="snow" aria-hidden="true"></canvas>
 <header class="hero" id="top">
 <div class="top pad"><div class="box">
 <a class="mark" href="#">runa</a>
-<span class="tr"><a class="lang" href="en.html?about" hreflang="en" lang="en">switch to english</a><a class="rel" id="rel" href="https://api.lowvisibility.net/r/journal"><i aria-hidden="true"></i><span>выпуск <b id="relV">83</b></span><span class="fp" id="relS">· журнал</span></a></span>
+<span class="tr"><a class="lang" href="en.html?about" hreflang="en" lang="en">switch to english</a><a class="rel" id="rel" href="https://api.lowvisibility.net/r/journal"><i aria-hidden="true"></i><span>выпуск <b id="relV">84</b></span><span class="fp" id="relS">· журнал</span></a></span>
 </div></div>
 <canvas id="ascii" role="img" aria-label="объёмный знак руны из символов её кода"></canvas>
 <div class="lead pad"><div class="box">
 <h1><span>runa</span></h1>
-<p class="tag"><span>мессенджер, который не&nbsp;знает, кто&nbsp;ты</span></p>
-<p class="sub"><span>без номера и почты. в приложениях tor уже внутри: даже наши серверы не видят ни твой ip, ни с кем ты говоришь.</span></p>
-<p class="tech"><span>x25519 + ml-kem-768</span><span>двойной храповик</span><span>пакеты по 4 кб ровным потоком</span><span>32 дорожки tor</span><span>выпуски с подписью ml-dsa-65</span></p>
+<p class="tag">мессенджер, который ничего о&nbsp;тебе не&nbsp;знает</p>
+<p class="sub">без номера, почты и какой-либо регистрации. сервер не видит твой ip, не знает, кто сейчас в&nbsp;сети, какой длины сообщение и с&nbsp;кем ты говоришь.</p>
+<ul class="tech"><li><i>ключи</i>x25519 + ml-kem-768</li><li><i>сообщения</i>двойной храповик</li><li><i>шифр</i>chacha20-poly1305</li><li><i>пароль</i>scrypt</li><li><i>группы</i>ed25519 + ml-dsa-44</li><li><i>пакеты</i>4096 байт, ровный поток</li><li><i>сеть</i>tor, 32 цепочки</li><li><i>веб</i>микс-узел</li><li><i>файлы</i>без метаданных</li><li><i>выпуски</i>ecdsa + ml-dsa-65</li><li><i>код</i>открытый, agpl-3.0</li></ul>
 <div class="acts"><a class="btn main" href="#get"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg>выбрать устройство</a><a class="btn" href="app.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/><circle cx="12" cy="12" r="9"/></svg>веб-версия</a><a class="btn" href="http://runa5sgyybv5ej54r5pjviuaye4mnbde5f3ot5vvq2mwokt2pd5ah5id.onion" title="открой в tor browser"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5c-.3 1.8.6 2.7 1.6 3.3 2.9 1.6 4.9 4.2 4.9 7.2a6.5 6.5 0 0 1-13 0c0-3 2-5.6 4.9-7.2 1-.6 1.9-1.5 1.6-3.3"/><path d="M12 9.5c1.9 1 3 2.6 3 4.5a3 3 0 0 1-6 0c0-1.9 1.1-3.5 3-4.5"/></svg>.onion</a></div>
+<p class="note">в веб-версии ip виден входному узлу.</p>
 <p class="note nojs">javascript выключен. эта страница читается и так, но сама руна без него не откроется: в tor browser подойдёт уровень standard или safer.</p>
 </div></div>
 </header>
@@ -258,14 +262,14 @@ html:has(.zoom[open]){overflow:hidden;scrollbar-gutter:stable}
 <section class="pad"><div class="box">
 <details class="fold" id="show"><summary><span class="p">$ <b>runa --show</b></span><span class="ttl">как выглядит</span><i class="chev" aria-hidden="true"></i></summary>
 <div class="fbody"><div class="shots">
-<figure><a href="./shots/chats.webp"><img src="./shots/chats.webp" width="390" height="844" loading="lazy" decoding="async" alt="список чатов: канал «ночной чай», группа «поход в субботу» и два личных чата"></a><figcaption>чаты. без номеров и почты</figcaption></figure>
-<figure><a href="./shots/chat.webp"><img src="./shots/chat.webp" width="390" height="844" loading="lazy" decoding="async" alt="переписка с контактом «мята»: пузыри сообщений и стикер с маскотом"></a><figcaption>у каждого сообщения свой ключ</figcaption></figure>
-<figure><a href="./shots/invite.webp"><img src="./shots/invite.webp" width="390" height="844" loading="lazy" decoding="async" alt="окно «новый чат»: qr-код, одноразовый код из десяти цифр и кнопки «копировать»"></a><figcaption>код на один раз. вошли — сгорел</figcaption></figure>
-<figure><a href="./shots/group.webp"><img src="./shots/group.webp" width="390" height="844" loading="lazy" decoding="async" alt="группа «поход в субботу», три участника из ста"></a><figcaption>до 100 человек, каждый подписывает своё</figcaption></figure>
-<figure><a href="./shots/channel.webp"><img src="./shots/channel.webp" width="390" height="844" loading="lazy" decoding="async" alt="публичный канал «ночной чай» с тремя записями"></a><figcaption>канал: закрытый или через поиск</figcaption></figure>
-<figure><a href="./shots/live.webp"><img src="./shots/live.webp" width="390" height="844" loading="lazy" decoding="async" alt="живая сессия: таймер 09:54, соединение через ретранслятор, кнопка «завершить и стереть»"></a><figcaption>10 минут, история не хранится</figcaption></figure>
-<figure><a href="./shots/settings.webp"><img src="./shots/settings.webp" width="390" height="844" loading="lazy" decoding="async" alt="настройки плитками: оформление, безопасность, контакты, соединение, приватность, папки"></a><figcaption>всё важное на одном экране</figcaption></figure>
-<figure><a href="./shots/mask.webp"><img src="./shots/mask.webp" width="390" height="844" loading="lazy" decoding="async" alt="выбор маскировки: «руна», «заметки» или «погода», отмечена «погода»"></a><figcaption>на экране «домой» — погода</figcaption></figure>
+<figure><a href="./shots/chats.webp"><img src="./shots/chats.webp" width="390" height="844" loading="lazy" decoding="async" alt="список чатов: канал «ночной чай», группа «поход в субботу» и два личных чата"></a><figcaption><b>чаты</b>личные, группы и каналы в одном списке</figcaption></figure>
+<figure><a href="./shots/chat.webp"><img src="./shots/chat.webp" width="390" height="844" loading="lazy" decoding="async" alt="переписка с контактом «мята»: пузыри сообщений и стикер с маскотом"></a><figcaption><b>переписка</b>личный чат: сообщения, файлы и стикеры</figcaption></figure>
+<figure><a href="./shots/invite.webp"><img src="./shots/invite.webp" width="390" height="844" loading="lazy" decoding="async" alt="окно «новый чат»: qr-код, одноразовый код из десяти цифр и кнопки «копировать»"></a><figcaption><b>новый чат</b>qr или код из 10 цифр, срабатывает один раз</figcaption></figure>
+<figure><a href="./shots/group.webp"><img src="./shots/group.webp" width="390" height="844" loading="lazy" decoding="async" alt="группа «поход в субботу», три участника из ста"></a><figcaption><b>группа</b>до 100 человек, у каждого своя подпись</figcaption></figure>
+<figure><a href="./shots/channel.webp"><img src="./shots/channel.webp" width="390" height="844" loading="lazy" decoding="async" alt="публичный канал «ночной чай» с тремя записями"></a><figcaption><b>канал</b>публичный находят по тегу, закрытый — по приглашению</figcaption></figure>
+<figure><a href="./shots/live.webp"><img src="./shots/live.webp" width="390" height="844" loading="lazy" decoding="async" alt="живая сессия: таймер 09:54, соединение через ретранслятор, кнопка «завершить и стереть»"></a><figcaption><b>живая сессия</b>разговор на 10 минут, потом всё стирается</figcaption></figure>
+<figure><a href="./shots/settings.webp"><img src="./shots/settings.webp" width="390" height="844" loading="lazy" decoding="async" alt="настройки плитками: оформление, безопасность, контакты, соединение, приватность, папки"></a><figcaption><b>профиль и настройки</b>имя, тег, оформление, безопасность</figcaption></figure>
+<figure><a href="./shots/mask.webp"><img src="./shots/mask.webp" width="390" height="844" loading="lazy" decoding="async" alt="выбор маскировки: «руна», «заметки» или «погода», отмечена «погода»"></a><figcaption><b>маскировка</b>руна под видом «заметок» или «погоды»</figcaption></figure>
 </div></div></details></div></section>
 
 <section class="pad"><div class="box">
@@ -276,7 +280,6 @@ html:has(.zoom[open]){overflow:hidden;scrollbar-gutter:stable}
 <section class="pad"><div class="box">
 <details class="fold"><summary><span class="p">$ <b>runa --inside</b></span><span class="ttl">как устроена</span><i class="chev" aria-hidden="true"></i></summary>
 <div class="fbody"><ol class="flow"><span class="pk" aria-hidden="true"></span><li><i>01</i><b>ты</b><span>ключи создаются и живут только на устройстве; пароль на вход — scrypt</span></li><li><i>02</i><b>шифр</b><span>x25519 + ml-kem-768 при знакомстве, двойной храповик — новый ключ на каждое сообщение</span></li><li><i>03</i><b>пакет</b><span>всё режется на пакеты по 4096 байт; поток ровный, пустоты заполняет шум</span></li><li><i>04</i><b>tor</b><span>32 дорожки: у каждого чата своя цепочка из трёх чужих узлов</span></li><li><i>05</i><b>почта</b><span>только .onion; хранит безымянные ящики — не знает ни ip, ни кто с кем</span></li><li><i>06</i><b>собеседник</b><span>открыть может только он; в группах каждое сообщение подписано</span></li></ol>
-<ul class="chips"><li>chacha20-poly1305</li><li>ed25519 + ml-dsa-44 в группах</li><li>ecdsa p-256 + ml-dsa-65 на каждом выпуске</li><li>открытый журнал выпусков</li><li>метаданные файлов стираются до шифрования</li><li>микс для сайта без tor</li><li>открытый код, agpl-3.0</li></ul>
 <p class="keeps"><b>что остаётся на сервере.</b> аккаунтов нет. безымянный почтовый ящик сервер забывает через 30 дней без обращений, письмо — через 7 дней после отправки, сообщения и файлы групп и каналов — через 30 дней. «стереть всё» сразу удаляет твой тег (7 дней его никто не займёт), твои каналы и группы и файлы, которые туда отправил ты. канал, который админы не продлевали 180 дней, исчезает сам.</p>
 </div></details></div></section>
 
@@ -292,7 +295,7 @@ html:has(.zoom[open]){overflow:hidden;scrollbar-gutter:stable}
 <div class="fcol fbrand">
 <a class="fmark" href="#top" aria-label="runa — наверх"><svg width="30" height="30" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M37 19 23 46 50 85 77 46 63 19"/></svg><b>runa</b></a>
 <p>мессенджер без номера, почты и имени. ключи живут только на устройстве.</p>
-<p class="fsub" id="relLine">выпуск 83</p>
+<p class="fsub" id="relLine">выпуск 84</p>
 </div>
 <nav class="fcol fgrid" aria-label="установить"><h3>установить</h3>
 <a class="fi" href="#get" data-go="win"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5 10 4.5v7H3zM12 4.2 21 3v8.5h-9zM3 12.5h7v7L3 18.5zM12 12.5h9V21l-9-1.2z"/></svg>windows</a>
@@ -325,6 +328,7 @@ const EXE = 'runa-setup-0.2.9.exe', EXE_SHA = '868546fed63182a14e19d1d828414d93b
 const APK = 'runa-android-0.1.9.apk', APK_SHA = 'e5a11f77d739d07434031db567ddc5b350606585d714ae7f07db2e595485594f';
 const ONION = 'http://runa5sgyybv5ej54r5pjviuaye4mnbde5f3ot5vvq2mwokt2pd5ah5id.onion', I2P = 'http://ofxunynpzhvgx4ssl3yjb4fqe7iv52kp7aodqihize7bqx6ejbjq.b32.i2p';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+const snowy = !!window.RunaSnow && RunaSnow.season;
 let calm = still.matches;
 still.addEventListener('change', () => { calm = still.matches; });
 
@@ -509,10 +513,10 @@ function layout() {
   const lead = document.querySelector('.lead h1').getBoundingClientRect().top - r.top;
   const room = wide ? H * 0.8 : Math.max(190, lead - 60);
   scale = Math.min((wide ? W * 0.32 : W * 0.74) / 70, room / 150);
-  cx = wide ? W * 0.67 : W / 2; cy = wide ? H * 0.47 : 60 + room / 2;
+  const edge = Math.max(...[...document.querySelectorAll('.lead .sub, .lead .tech, .lead .acts > *')].map(e => e.getBoundingClientRect().right - r.left));
+  cx = wide ? Math.max(W * 0.67, Math.min(W - 40 * scale, edge + 24 + 38 * scale)) : W / 2; cy = wide ? H * 0.47 : 60 + room / 2;
   noise = Array.from({ length: 6 }, () => []);
-  const keep = [...document.querySelectorAll('.lead h1, .lead .tag, .lead .sub, .lead .tech, .lead .acts, .lead .note, .top .box > *')].map(e => { const b = e.getBoundingClientRect(); return [b.left - r.left - 10, b.top - r.top - 6, b.right - r.left + 10, b.bottom - r.top + 6]; });
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (Math.random() < 0.4 && !keep.some(k => x * cw + cw > k[0] && x * cw < k[2] && y * ch + ch > k[1] && y * ch < k[3])) {
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (Math.random() < 0.4) {
     const d = Math.min(1, Math.hypot((x * cw - cx) / W, (y * ch - cy) / H) * 1.5);
     noise[Math.min(5, (d * 6) | 0)].push(y * cols + x, pick());
   }
@@ -546,12 +550,13 @@ function frame(now) {
     const L = Math.max(0, nx1 * LIGHT[0] + ny2 * LIGHT[1] + nz2 * LIGHT[2]);
     zbuf[i] = z2;
     lum[i] = k < 1 ? 0.3 : p.f === 1 ? 0.66 + L * 0.34 : p.f === 0 ? 0.12 + L * 0.3 : 0.14 + L * 0.7;
+    if (snowy && k === 1 && p.f === 2 && p.ny < -0.6) { chr[i] = '*'; lum[i] = 1; continue; }
     chr[i] = p.f === 2 || k < 1 ? RAMP[Math.min(RAMP.length - 1, (L * RAMP.length) | 0)] : p.c;
   }
   g.clearRect(0, 0, W, H);
   for (let b = 0; b < noise.length; b++) {
     const arr = noise[b];
-    g.fillStyle = `rgba(150,146,134,${0.022 + (b + 0.5) / 6 * 0.085})`;
+    g.fillStyle = `rgba(150,146,134,${0.05 + (b + 0.5) / 6 * 0.057})`;
     for (let j = 0; j < arr.length; j += 2) { const i = arr[j]; if (zbuf[i] === EMPTY) g.fillText(arr[j + 1], (i % cols) * cw, ((i / cols) | 0) * ch); }
   }
   const buckets = Array.from({ length: 9 }, () => []);
@@ -601,6 +606,8 @@ document.addEventListener('visibilitychange', () => { run = !document.hidden; wa
 let rt = 0;
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { layout(); if (calm) frame(performance.now()); else wake(); }, 160); });
 (document.fonts ? document.fonts.load(font(false)) : Promise.resolve()).catch(() => {}).then(() => { pts = geometry(); layout(); t0 = performance.now(); frame(t0); wake(); });
+
+if (snowy) RunaSnow.start(document.getElementById('snow'), { glyphs: () => true });
 
 /* ---------- сравнение на телефоне: руна против одного соперника ---------- */
 const vtab = document.querySelector('.vtab'), vpick = [...document.querySelectorAll('.vpick button')];
