@@ -170,6 +170,14 @@ def look(br, url, path, tag):
         if w in (1280, 390):
             page.evaluate("document.querySelectorAll('details.fold').forEach(d => { if (!d.open) d.querySelector('summary').click(); })")
             page.wait_for_timeout(500)
+            shown = "[...document.querySelectorAll('.vhead [data-n]')].filter(e => e.checkVisibility()).map(e => e.dataset.n)"
+            if w == 1280:
+                r.ok(f'{path} {w}px: в сравнении сразу все соперники', page.evaluate(shown) == ['simplex', 'session', 'matrix'], str(page.evaluate(shown)))
+            else:
+                for c in ('session', 'matrix', 'simplex'):
+                    page.click(f'.vpick [data-c={c}]')
+                    r.ok(f'{path} {w}px: переключатель показывает {c}', page.evaluate(shown) == [c], str(page.evaluate(shown)))
+            r.ok(f'{path} {w}px: логотипы соперников нарисованы и подписаны', page.evaluate("[...document.querySelectorAll('.vhead .lg')].filter(e => e.checkVisibility()).every(e => e.querySelector('svg').getBoundingClientRect().width > 10 && e.textContent.trim())"))
             for t in page.evaluate("[...document.querySelectorAll('.dtab')].map(t => t.id)"):
                 page.click('#' + t)
                 page.wait_for_timeout(400)
@@ -226,7 +234,7 @@ def nojs(br, url, path, tag):
         r.ok(f'{path} без js {w}px: инструкции всех пяти устройств сразу, с названиями', all(vis('#p-' + d) and vis(f'#p-{d} .pname') for d in ('win', 'android', 'iphone', 'tor', 'web')))
         r.ok(f'{path} без js {w}px: мёртвых кнопок и вкладок нет', page.evaluate("[...document.querySelectorAll('button,[role=tab],a:not([href])')].filter(e => e.checkVisibility() && e.tagName !== 'A').length") == 0)
         r.ok(f'{path} без js {w}px: суммы sha256 целиком', page.evaluate("[...document.querySelectorAll('.fsub code')].filter(e => e.checkVisibility() && /^[0-9a-f]{64}$/.test(e.textContent)).length") == 2)
-        r.ok(f'{path} без js {w}px: в сравнении видны оба соперника', page.evaluate("(() => { const d = document.querySelector('details.fold'); d.open = true; const v = [...d.querySelectorAll('.vhead [data-n]')].every(e => e.checkVisibility()); d.open = false; return v; })()"))
+        r.ok(f'{path} без js {w}px: в сравнении видны все соперники', page.evaluate("(() => { const d = document.querySelector('details.fold'); d.open = true; const v = [...d.querySelectorAll('.vhead [data-n]')].every(e => e.checkVisibility()); d.open = false; return v; })()"))
         r.ok(f'{path} без js {w}px: про javascript сказано прямо', vis('.lead .nojs') and 'javascript' in page.inner_text('.lead .nojs') and 'safest' in page.inner_text('#p-tor'))
         r.ok(f'{path} без js {w}px: у каждой ссылки есть текст', page.evaluate("[...document.querySelectorAll('a')].filter(e => e.checkVisibility() && !e.innerText.trim() && !(e.querySelector('img') || {}).alt).length") == 0)
         for i in range(4):
