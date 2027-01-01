@@ -1,9 +1,11 @@
 // Маскот точками (вид «терминал»). Кукла остаётся настоящим SVG — двигается, моргает, ловит нажатия, только прозрачная.
 // Поверх неё холст: каждый кадр поза снимается в маленькую картинку и рисуется сеткой точек — размер по плотности, яркость по свету.
+// Стикеры в «чистом» виде остаются цветными. Не дал браузер холст — показываем саму куклу: пустого места быть не должно.
 (function () {
   var root = document.documentElement, items = new Map(), ser = new XMLSerializer(), raf = 0, io = null, ro = null, readable = null;
   var flat = function () { var l = root.getAttribute('data-look'); return l === 'term' || l === 'clean'; };
   var on = function () { return flat() && canRead(); };
+  var want = function (svg) { return on() && !svg.dataset.noDots && (root.getAttribute('data-look') === 'term' || !svg.closest('.stk-host,.stk-panel')); };
   function canRead() {
     if (readable !== null) return readable;
     try {
@@ -30,7 +32,7 @@
   }
 
   function attach(svg) {
-    if (items.has(svg) || !svg.isConnected || !svg.parentElement) return;
+    if (items.has(svg) || !svg.isConnected || !svg.parentElement || !want(svg)) return;
     var host = svg.parentElement;
     if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; host.dataset.dotsPos = '1'; }
     [].forEach.call(host.querySelectorAll(':scope > canvas.dots'), function (c) {
@@ -55,6 +57,8 @@
     ro.unobserve(it.svg);
     it.svg.classList.remove('dotted');
     if (it.cv.parentNode) it.cv.parentNode.removeChild(it.cv);
+    it.cv.width = it.small.width = 0;                                         // Safari держит память холста, пока её не отпустят
+    it.img.onload = it.img.onerror = null;
     items.delete(it.svg);
     var shared = false;
     items.forEach(function (o) { if (o.host === it.host) shared = true; });
@@ -82,9 +86,12 @@
     it.w = a.width;
     return true;
   }
-  function snap(it) {
+  function snap(it, now) {
     if (it.svg._rig && !it.svg.dataset.ready) return;                          // кукла ещё не встала в позу: сырой svg не снимаем
-    if (it.busy || !place(it)) return;
+    if (!place(it)) return;
+    it.born = it.born || now;
+    if (!it.painted && now - it.born > 1500) { fallback(it); return; }
+    if (it.busy && now - it.sent < 1500) return;
     var n = Math.max(20, Math.min(90, Math.round(it.w / (DENS[root.getAttribute('data-dots')] || 2.4))));
     it.n = n;
     var vb = (it.svg.getAttribute('viewBox') || '0 0 100 100').split(/[\s,]+/).map(Number), ratio = vb[3] / vb[2] || 1;
@@ -94,24 +101,23 @@
     var ink = inkOf(it), key = ink.join() + '|' + x;
     if (key === it.last) return;
     it.last = key; it.ink = ink;
-    it.busy = true;
+    it.busy = true; it.sent = now;
     it.img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x);
   }
-  function draw(it) { if (!paint(it.img, it.n, it.nh, it.small, it.cv, it.ink || INK)) fallback(it); }
-  function paint(img, n, nh, sm, cv, col, gain) {
+  function draw(it) { if (!paint(it.img, it.n, it.nh, it.small, it.cv, it.ink || INK)) fallback(it); else if (!it.painted) { it.painted = true; it.cv.dataset.painted = '1'; } }
+  function paint(img, n, nh, sm, cv, col) {
     if (sm.width !== n || sm.height !== nh) { sm.width = n; sm.height = nh; }
-    var sx = sm.getContext('2d', { willReadFrequently: true });
+    var sx = sm.getContext('2d', { willReadFrequently: true }), g = cv.getContext('2d'), px;
+    if (!sx || !g) return false;
     sx.clearRect(0, 0, n, nh);
-    var px;
     try { sx.drawImage(img, 0, 0, n, nh); px = sx.getImageData(0, 0, n, nh).data; } catch (e) { return false; }
-    var g = cv.getContext('2d'), W = cv.width, H = cv.height, cw = W / n, chh = H / nh, rmax = Math.min(cw, chh) * 0.56;
+    var W = cv.width, H = cv.height, cw = W / n, chh = H / nh, rmax = Math.min(cw, chh) * 0.56;
     g.clearRect(0, 0, W, H);
     var lv = [[], [], [], [], [], []];
     for (var y = 0; y < nh; y++) for (var x = 0; x < n; x++) {
       var i = (y * n + x) * 4, a = px[i + 3] / 255;
       if (a < 0.08) continue;
       var L = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255;
-      if (gain) { L = Math.min(1, L * gain + 0.1); a = Math.min(1, a * 1.2); }
       var r = rmax * Math.sqrt(a) * (0.42 + 0.58 * Math.sqrt(L));
       if (r < 0.35) continue;
       lv[Math.min(5, (L * 6) | 0)].push(x * cw + cw / 2, y * chh + chh / 2, r);
@@ -134,14 +140,14 @@
       var gap = calm() ? 400 : 66;
       items.forEach(function (it) {
         if (!it.svg.isConnected) { detach(it); return; }
-        if (it.vis && now - it.t > gap) { it.t = now; snap(it); }
+        if (it.vis && now - it.t > gap) { it.t = now; snap(it, now); }
       });
       if (items.size && !document.hidden) raf = requestAnimationFrame(tick);
     });
   }
   function sync() {
+    items.forEach(function (it) { if (!want(it.svg)) detach(it); });
     if (on()) scan(document.body);
-    else items.forEach(detach);
   }
   function start() {
     io = new IntersectionObserver(function (es) { es.forEach(function (e) { var it = items.get(e.target); if (it) { it.vis = e.isIntersecting; it.dirty = true; } }); loop(); });
@@ -154,23 +160,11 @@
     }).observe(document.body, { childList: true, subtree: true });
     new MutationObserver(function () { ink(); sync(); items.forEach(function (it) { it.t = 0; it.last = ''; it.dirty = true; }); loop(); }).observe(root, { attributes: true, attributeFilter: ['data-look', 'data-dots', 'style'] });
     document.addEventListener('visibilitychange', loop);
+    addEventListener('pagehide', function () { items.forEach(detach); });
+    addEventListener('pageshow', function (e) { if (e.persisted) sync(); });
     ink();
     sync();
   }
-  function still(svg, px) {
-    var x = ser.serializeToString(svg), e = x.indexOf('>'), n = Math.round(px / 2.1), vb = (svg.getAttribute('viewBox') || '0 0 100 100').split(/[\s,]+/).map(Number);
-    var nh = Math.max(1, Math.round(n * (vb[3] / vb[2] || 1)));
-    x = x.slice(0, e).replace(/\s(class|style|width|height)="[^"]*"/g, '').replace(/^<svg\b/, '<svg width="' + n + '" height="' + nh + '"') + x.slice(e);
-    var src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x);
-    if (!(flat() && canRead())) return Promise.resolve(src);
-    return new Promise(function (ok) {
-      var img = new Image(), cv = document.createElement('canvas');
-      cv.width = px; cv.height = Math.round(px * nh / n);
-      img.onload = function () { ok(paint(img, n, nh, document.createElement('canvas'), cv, INK, 1.5) ? cv.toDataURL('image/png') : src); };
-      img.onerror = function () { ok(src); };
-      img.src = src;
-    });
-  }
-  window.RunaDots = { still: still, readable: canRead };
+  window.RunaDots = { readable: canRead };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

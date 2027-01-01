@@ -126,9 +126,18 @@ for (const page of ['app.html', 'session.html']) {
 }
 
 console.log('\n=== 6. стикеры ===');
-const { PACK } = await import(at('stickers/pack.js').href);
-ok('в паке 16 стикеров', PACK.length === 16);
-ok('номера 1..16 подряд', PACK.every((s, i) => s.id === i + 1));
+const { PACK, AVAS } = await import(at('stickers/pack.js').href);
+ok('в паке 40 стикеров', PACK.length === 40);
+ok('номера 1..40 подряд', PACK.every((s, i) => s.id === i + 1));
+const OLD = ['привет', 'радость', 'люблю', 'смех', 'класс', 'нет', 'шок', 'грусть', 'злость', 'сон', 'думаю', 'подмигнуть', 'голова кружится', 'восторг', 'тсс', 'пока'];
+ok('старые номера значат то же самое', OLD.every((l, i) => PACK[i].label === l));
+ok('16 аватаров: номера 240..255 подряд, со стикерами не пересекаются', AVAS.length === 16 && AVAS.every((s, i) => s.id === 240 + i));
+const rigSrc = read('js/rig.js');
+ok('у каждого стикера есть живая сценка', PACK.every(s => new RegExp('^    ' + s.id + ': \\{ pose:', 'm').test(rigSrc)));
+for (const file of [...AVAS.map(s => s.file), ...PACK.map(s => 'ava/' + s.file)]) {
+  const f = read('stickers/' + file);
+  ok(file + ': живой векторный портрет без текста и ссылок, умеет стоять, лёгкий и в выпуске', f.startsWith('<svg') && !/<text|<image|<script|https?:\/\/(?!www\.w3\.org)/.test(f) && f.includes('@keyframes') && f.includes('prefers-reduced-motion') && f.includes('#s:target *{animation:none') && f.includes('#p:target .l{animation-iteration-count:') && f.length < 16000 && shell.includes('stickers/' + file));
+}
 for (const it of PACK) {
   const live = read('stickers/' + it.file), still = read('stickers/still/' + it.file);
   ok(it.file + ': живой и статичный файлы', live.includes('@keyframes') && !still.includes('@keyframes') && !still.includes('animation:'));

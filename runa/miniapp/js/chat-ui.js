@@ -1,6 +1,6 @@
 // runa: интерфейс чатов и групп. Логика и криптография — в chat-core.js, здесь только экран и ритм опроса.
-import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=85';   // версия в адресе: см. sw.js
-import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=85';
+import { createChat, createNet, createMixNet, createLaneNet, GROUP_MAX, INVITE_DIGITS, FILE_MAX, FILE_CHUNK, RATE, RX_SET, padCount, cleanFileName } from './chat-core.js?v=86';   // версия в адресе: см. sw.js
+import { prepareFile, sniff, pixels, PIC_MAX } from './media.js?v=86';
 import { PACK } from '../stickers/pack.js';
 
 const SLOT_MS = 1500;   // ровный ритм: одна запись и один опрос раз в ~1,5 с, независимо от того, пишешь ли ты
@@ -150,7 +150,7 @@ export function mountChat(app, mailboxUrl) {
   // воркер не загрузился — всё ожидающее переходит на обычный таймер: ритм не встаёт
   const waits = new Map();
   let ticker = null, laneTimer = 0;
-  try { ticker = new Worker('./js/beat.js?v=85'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
+  try { ticker = new Worker('./js/beat.js?v=86'); ticker.onmessage = e => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); }; ticker.onerror = () => { ticker = null; for (const f of waits.values()) setTimeout(f, 500); waits.clear(); }; } catch { ticker = null; }
   function later(id, f, ms) {
     if (!ticker) return setTimeout(f, ms);
     waits.set(id, f); ticker.postMessage({ id, ms });
@@ -400,9 +400,7 @@ export function mountChat(app, mailboxUrl) {
     return [...pin.map(it => Object.assign({ pinned: true }, it)), ...inF.filter(it => !(f.pin || []).includes(it.id))];
   }
   function knockAva(k) {
-    if (k.av >= 240 && app.avaFrom) return app.avaFrom({ n: k.av }, k.nm || '?');
-    const f = k.av && stickerFile(k.av);
-    if (f) { const e = h('span', { class: 'ava stk', 'aria-hidden': 'true' }); const im = new Image(); im.src = './stickers/still/' + f; im.alt = ''; e.append(im); return e; }
+    if (app.avaFrom && (k.av >= 240 || (k.av && stickerFile(k.av)))) return app.avaFrom({ n: k.av }, k.nm || '?');
     return avatarFor(k.b, k.nm || '?');
   }
   function knockProfile(k) {

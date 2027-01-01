@@ -49,9 +49,9 @@ label{color:var(--muted);font-weight:500;font-size:13px}
 /* ── сегменты с каплей ── */
 .seg{position:relative;border:0;border-radius:14px;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:3px;gap:0;touch-action:pan-y}
 .seg button{position:relative;z-index:1;border-radius:11px;min-height:44px;font-size:14px;background:none;color:var(--muted)}
-.seg:not(.liquid) button[aria-pressed="true"]{background:var(--raise2);color:var(--ink)}
-.seg.liquid button[aria-pressed="true"]{color:var(--ink)}
-.seg .drop{position:absolute;left:0;top:3px;bottom:3px;border-radius:11px;background:var(--raise2);box-shadow:inset 0 1px 0 var(--glass-shine),0 3px 10px rgba(0,0,0,.18);pointer-events:none;will-change:transform}
+.seg:not(.liquid) button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.seg.liquid button[aria-pressed="true"]{background:none;color:var(--on-accent)}
+.seg .drop{position:absolute;left:0;top:3px;bottom:3px;border-radius:11px;background:var(--accent);box-shadow:inset 0 1px 0 var(--glass-shine),0 3px 10px rgba(0,0,0,.18);pointer-events:none;will-change:transform}
 .seg.drag .drop{box-shadow:inset 0 1px 0 var(--glass-shine),0 6px 18px rgba(0,0,0,.28)}
 
 /* ── шапка экрана: большой заголовок слева, без полосы ── */
@@ -664,8 +664,6 @@ canvas.dots{position:absolute;z-index:1;pointer-events:none;display:block}
 :root[data-look="term"] .seg .drop{display:none!important}
 :root[data-look="term"] .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 :root[data-look="term"] :is(.ava,.ava>img,.ava-btn,.ava-grid button,.ava-grid img,.tab-ava){border-radius:50%!important}
-.ava.mz{background:var(--raise2)!important;overflow:hidden;padding:3px}.ava.mz img{width:100%;height:100%;object-fit:contain}
-.ava-grid.mz{margin-bottom:12px}.ava-grid.mz img{width:100%;height:100%;object-fit:contain}
 .empty-mz{width:130px;height:130px;margin:0 auto}.empty-mz .rig,.empty-mz img{width:100%;height:100%;display:block}
 .ava.feedpic{border-radius:50%}
 /* ── вид «чистый» (по умолчанию): палитра сайта, один акцент, ровные поверхности и тонкие линии; моноширинный — только для кодов и отпечатков ── */
@@ -678,10 +676,12 @@ canvas.dots{position:absolute;z-index:1;pointer-events:none;display:block}
 :root[data-look="clean"] :is(.glassbar,.nav,.conv-head,.conv-compose .field,.toast,.sheet,.ctx-rx,.ctx-mn,#replyBar,#toBottom,.conv-empty,.stk-panel){background:var(--surface);box-shadow:inset 0 0 0 1px var(--hair);-webkit-backdrop-filter:none;backdrop-filter:none}
 :root[data-look="clean"] :is(#convLog .day,#convLog .sys){background:var(--surface);box-shadow:none;color:var(--muted)}
 :root[data-look="clean"] .nav,:root[data-look="clean"] body .nav{background:color-mix(in srgb,var(--surface) 90%,transparent)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
-:root[data-look="clean"] :is(.nav,.seg) .drop{background:var(--raise2)!important;box-shadow:none!important;opacity:1}
+:root[data-look="clean"] .nav .drop{background:var(--raise2)!important;box-shadow:none!important;opacity:1}
+:root[data-look="clean"] .seg .drop{background:var(--ink);box-shadow:none}
 :root[data-look="clean"] .nav :is(a,button,.tab){color:var(--muted)}
 :root[data-look="clean"] .nav :is([aria-current="page"],[aria-selected="true"]){color:var(--ink)}
-:root[data-look="clean"] .seg button[aria-pressed="true"]{color:var(--ink)}
+:root[data-look="clean"] .seg button[aria-pressed="true"]{color:var(--bg)}
+:root[data-look="clean"] .seg:not(.liquid) button[aria-pressed="true"]{background:var(--ink)}
 :root[data-look="clean"] h1{font-weight:700;letter-spacing:-.025em}
 :root[data-look="clean"] .hero h2{font-weight:700;letter-spacing:-.015em}
 :root[data-look="clean"] .hero .glow{display:none}
@@ -721,7 +721,6 @@ canvas.dots{position:absolute;z-index:1;pointer-events:none;display:block}
 :root[data-look="term"] .nav .drop{background:transparent!important;box-shadow:inset 0 2px 0 var(--ink)!important}
 :root[data-look="term"] .nav :is(a,button,.tab){color:var(--faint)}
 :root[data-look="term"] .nav :is([aria-current="page"],[aria-selected="true"]){color:var(--ink)}
-:root[data-look="term"] .seg button[aria-pressed="true"]{background:var(--raise2);color:var(--ink)}
 :root[data-look="term"] .chips button[aria-pressed="true"],:root[data-look="term"] .chips button.on{box-shadow:inset 0 -2px 0 var(--ink)}
 :root[data-look="term"] :is(#convLog,.look-prev,.ctx) .bub.them:not(.sticker){border-color:var(--hair);background:var(--surface)}
 :root[data-look="term"] .ava{border-color:var(--hair)}

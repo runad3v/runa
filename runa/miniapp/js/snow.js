@@ -40,7 +40,7 @@
       raf = requestAnimationFrame(frame);
     }
     function wake() { size(); look(); if (!raf) raf = requestAnimationFrame(frame); }
-    if (!season) return { wake: function () {} };
+    if (!season || !g) return { wake: function () {} };
     var me = { cv: cv, wake: wake };
     all = all.filter(function (s) { return s.cv.isConnected; }).concat(me);
     new ResizeObserver(wake).observe(cv);

@@ -146,7 +146,8 @@
     });
   }
   function drawMesh(cv, t) {
-    var W = cv.width, H = cv.height, x = cv.getContext('2d'), im = x.createImageData(W, H), d = im.data, P = meshPos(t), C = mesh.cols, o = 0;
+    var W = cv.width, H = cv.height, x = cv.getContext('2d'); if (!x) return;
+    var im = x.createImageData(W, H), d = im.data, P = meshPos(t), C = mesh.cols, o = 0;
     for (var j = 0; j < H; j++) {
       var v = j / H;
       for (var i = 0; i < W; i++) {
@@ -177,7 +178,8 @@
   function lens(el, img) {
     var w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight); if (!w || !h) return;
     var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    var x = cv.getContext('2d'), im = x.createImageData(w, h), d = im.data, R = Math.min(h, w) / 2, B = Math.min(18, R);
+    var x = cv.getContext('2d'); if (!x) return;
+    var im = x.createImageData(w, h), d = im.data, R = Math.min(h, w) / 2, B = Math.min(18, R);
     var sdf = function (px, py) { var qx = Math.abs(px - w / 2) - (w / 2 - R), qy = Math.abs(py - h / 2) - (h / 2 - R); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R; };
     for (var j = 0; j < h; j++) for (var i = 0; i < w; i++) {
       var o = (j * w + i) * 4, s = -sdf(i + .5, j + .5), dx = 0, dy = 0;

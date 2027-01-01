@@ -1,5 +1,5 @@
-// Стикерпак runa. Файл создан design/stickers/export.py, руками не править.
-// id — номер стикера в протоколе сессии и чатов: менять нельзя, только добавлять новые.
+// Стикеры и аватары runa. Файл создан design/stickers/build.py, руками не править.
+// id — номер в протоколе сессии и чатов: менять нельзя, только добавлять новые.
 export const PACK = [
   {"id": 1, "file": "01-privet.svg", "label": "привет"},
   {"id": 2, "file": "02-radost.svg", "label": "радость"},
@@ -16,5 +16,47 @@ export const PACK = [
   {"id": 13, "file": "13-golova.svg", "label": "голова кружится"},
   {"id": 14, "file": "14-vostorg.svg", "label": "восторг"},
   {"id": 15, "file": "15-tss.svg", "label": "тсс"},
-  {"id": 16, "file": "16-poka.svg", "label": "пока"}
+  {"id": 16, "file": "16-poka.svg", "label": "пока"},
+  {"id": 17, "file": "17-chay.svg", "label": "чай"},
+  {"id": 18, "file": "18-sekret.svg", "label": "секрет"},
+  {"id": 19, "file": "19-pismo.svg", "label": "письмо"},
+  {"id": 20, "file": "20-tor.svg", "label": "через tor"},
+  {"id": 21, "file": "21-kruto.svg", "label": "круто"},
+  {"id": 22, "file": "22-tanec.svg", "label": "танец"},
+  {"id": 23, "file": "23-prazdnik.svg", "label": "праздник"},
+  {"id": 24, "file": "24-popkorn.svg", "label": "попкорн"},
+  {"id": 25, "file": "25-pryachus.svg", "label": "прячусь"},
+  {"id": 26, "file": "26-szhech.svg", "label": "сжечь"},
+  {"id": 27, "file": "27-plachu.svg", "label": "плачу"},
+  {"id": 28, "file": "28-obnimayu.svg", "label": "обнимаю"},
+  {"id": 29, "file": "29-feyspalm.svg", "label": "фейспалм"},
+  {"id": 30, "file": "30-cvetok.svg", "label": "цветок"},
+  {"id": 31, "file": "31-rabotayu.svg", "label": "работаю"},
+  {"id": 32, "file": "32-pozhaluysta.svg", "label": "пожалуйста"},
+  {"id": 33, "file": "33-zashchita.svg", "label": "защита"},
+  {"id": 34, "file": "34-novosti.svg", "label": "новости"},
+  {"id": 35, "file": "35-slezhka.svg", "label": "под лупой"},
+  {"id": 36, "file": "36-myau.svg", "label": "мяу"},
+  {"id": 37, "file": "37-korol.svg", "label": "король"},
+  {"id": 38, "file": "38-aga.svg", "label": "ага"},
+  {"id": 39, "file": "39-syurpriz.svg", "label": "сюрприз"},
+  {"id": 40, "file": "40-ne-znayu.svg", "label": "не знаю"}
+];
+export const AVAS = [
+  {"id": 240, "file": "ava/240.svg", "label": "луковица"},
+  {"id": 241, "file": "ava/241.svg", "label": "щит"},
+  {"id": 242, "file": "ava/242.svg", "label": "газета"},
+  {"id": 243, "file": "ava/243.svg", "label": "ура"},
+  {"id": 244, "file": "ava/244.svg", "label": "спокойный"},
+  {"id": 245, "file": "ava/245.svg", "label": "подмигивает"},
+  {"id": 246, "file": "ava/246.svg", "label": "под тучей"},
+  {"id": 247, "file": "ava/247.svg", "label": "под лупой"},
+  {"id": 248, "file": "ava/248.svg", "label": "в очках"},
+  {"id": 249, "file": "ava/249.svg", "label": "в наушниках"},
+  {"id": 250, "file": "ava/250.svg", "label": "с чаем"},
+  {"id": 251, "file": "ava/251.svg", "label": "с ушками"},
+  {"id": 252, "file": "ava/252.svg", "label": "в короне"},
+  {"id": 253, "file": "ava/253.svg", "label": "спит"},
+  {"id": 254, "file": "ava/254.svg", "label": "с цветком"},
+  {"id": 255, "file": "ava/255.svg", "label": "за ноутбуком"}
 ];
