@@ -2,6 +2,8 @@
 """Маскоты, аватары и подсветка выбора, в том числе на телефоне, где холст не работает: python tests/e2e/test_mascot.py"""
 import json
 import os
+import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,12 @@ NO_CANVAS = "HTMLCanvasElement.prototype.getContext = function () { return null;
 # проверка «холст читается» ещё проходит, а дальше память кончилась
 LATE_CANVAS = "(() => { const g = HTMLCanvasElement.prototype.getContext; let n = 0; HTMLCanvasElement.prototype.getContext = function (...a) { return n++ < 3 ? g.apply(this, a) : null; }; })();"
 TAB = "(() => { const i = document.querySelector('#tabAva img'); return !!i && i.complete && i.naturalWidth > 0; })()"
+LATE_AVA = """(() => { window.avaAfterBoot = 0;
+  new MutationObserver(l => { const b = document.getElementById('boot'); if (b && b.hidden) for (const m of l) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches('#tabAva, #tabAva .ava'))) window.avaAfterBoot++; }).observe(document, { childList: true, subtree: true });
+})()"""
+TAB_RIGS = """[...document.querySelectorAll('.tab-mz svg.rig')].map(s => {
+  const m = /rotate\\(([-\\d.]+)\\) skewX\\(([-\\d.]+)\\)/.exec(s.querySelector('.bd').getAttribute('transform'));
+  return { clean: [...s.querySelectorAll('.bd *')].every(e => e.closest('[stroke]') || getComputedStyle(e).stroke === 'none'), tilt: Math.abs(+m[1]) + Math.abs(+m[2]) }; })"""
 GRID = "[...document.querySelectorAll('#sheetBox .ava-grid img')].map(i => ({ src: i.getAttribute('src') || '', ok: i.complete && i.naturalWidth > 0 }))"
 CONTRAST = """() => {
   const px = c => { const d = document.createElement('canvas'); d.width = d.height = 1; const g = d.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].map(v => v / 255); };
@@ -95,6 +103,45 @@ try:
             r.ok('живой маскот виден: точками или сам', len(rigs) > 0 and all(g['op'] > 0 or g['drawn'] for g in rigs), json.dumps(rigs)[:200])
             r.ok('ошибок на странице нет', not problems, '; '.join(problems)[:300])
             ctx.close()
+
+        r.section('иконка во вкладке на iPhone: под заставкой Safari её не рисует')
+        ctx, a = new_client(br, url, [], 'заставка')
+        open_app(a, url)
+        picker(a)
+        a.click('#sheetBox [data-ava="240"]')
+        wait_js(a, TAB, 8000)
+        ctx.add_init_script(LATE_AVA)
+        reload(a)
+        a.wait_for_timeout(500)
+        r.ok('иконка вставлена заново, когда заставка ушла', a.evaluate('window.avaAfterBoot') > 0)
+        r.ok('у иконки свой слой, и вкладка её не обрезает', a.evaluate("(() => { const c = getComputedStyle(document.querySelector('#tabAva')); return c.overflow === 'visible' && c.willChange === 'transform'; })()"))
+        r.ok('аватар один и тот же, не двоится', a.locator('#tabAva').count() == 1 and a.locator('#tabAva .ava').count() == 1)
+        a.route('**/turn-config.json', lambda q: q.abort())
+        a.reload()
+        wait_js(a, "document.getElementById('boot')?.hidden")
+        r.ok('почта не ответила, а во вкладке всё равно свой аватар', a.evaluate(TAB))
+        ctx.close()
+
+        r.section('значки вкладок и осанка')
+        ctx, a = new_client(br, url, [], 'осанка')
+        open_app(a, url)
+        a.evaluate("RunaTheme.set('look', 'classic')")
+        for tab in ('news', 'conn'):
+            a.click('#t-' + tab)
+            a.wait_for_timeout(900)
+            got = a.evaluate(TAB_RIGS)
+            r.ok(f'вкладка «{tab}»: цвет текста не красит маскота', len(got) == 2 and all(g['clean'] for g in got))
+            r.ok(f'вкладка «{tab}»: значки стоят ровно', len(got) == 2 and all(g['tilt'] == 0 for g in got), json.dumps(got))
+        a.evaluate("RunaTheme.set('look', 'term')")
+        a.wait_for_timeout(700)
+        gap = a.evaluate("""async () => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:150px;height:150px'; document.body.append(d); RunaRig.sticker(d, 1);
+          let blank = 0; for (let i = 0; i < 40; i++) { await new Promise(r => i ? requestAnimationFrame(r) : queueMicrotask(r)); const c = d.querySelector('canvas.dots'); if (+getComputedStyle(d.querySelector('svg.rig')).opacity === 0 && !(c && c.dataset.painted)) blank++; }
+          const done = !!d.querySelector('canvas.dots[data-painted]') && +getComputedStyle(d.querySelector('svg.rig')).opacity === 0; d.remove(); return { blank, done }; }""")
+        r.ok('в «терминале» стикер не пропадает, пока точки не готовы', gap['blank'] == 0 and gap['done'], json.dumps(gap))
+        ctx.close()
+        pics = [f for d in ('still', 'ava', '') for f in sorted(pathlib.Path(ROOT, 'runa', 'miniapp', 'stickers', d).glob('*.svg')) if f.name != 'mark.svg']
+        bent = [f'{f.parent.name}/{f.stem}' for f in pics if not (m := re.search(r'translate\(50 96\) rotate\(([-\d.]+)\) skewX\(([-\d.]+)\)', f.read_text(encoding='utf-8'))) or abs(float(m[1])) + abs(float(m[2])) > .01]
+        r.ok('стикеры и аватары на картинках стоят ровно', len(pics) == 136 and not bent, f'{len(bent)} кривых из {len(pics)}')
 
         r.section('аватары живые, а с «меньше движения» стоят')
         ctx, a = new_client(br, url, [], 'движение')

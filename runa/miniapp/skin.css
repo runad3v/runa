@@ -186,7 +186,7 @@ label{color:var(--muted);font-weight:500;font-size:13px}
 .tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tab span{font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tab[aria-selected="true"]{color:var(--on-fill)}
-.tab-ava{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;overflow:visible}
+.tab .tab-ava{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;overflow:visible;will-change:transform}
 .tab-ava .ava{width:26px;height:26px;font-size:12px}
 .tab-mz{width:32px;height:32px;margin:-4px 0 -3px;display:block;pointer-events:none}.tab-mz .rig{width:100%;height:100%;display:block}
 .tbadge{top:2px;left:calc(50% + 6px);background:var(--bad);color:#fff}
@@ -566,7 +566,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 .inv-more{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px;padding-top:14px;box-shadow:inset 0 .5px 0 var(--hair)}
 .search-hint{text-align:center;margin:14px 24px 4px}
 .tab-mz{width:34px;height:34px;margin:-6px 0 -4px;display:block;pointer-events:none}.tab-mz .rig{width:100%;height:100%;display:block}
-.tab[aria-selected="false"] .tab-mz{opacity:.75;filter:saturate(.7)}
+.tab[aria-selected="false"] .tab-mz{opacity:.92;filter:saturate(.75)}
 
 /* новый чат: qr и код сверху, ниже сканер, ввод кода и тега, создание группы и канала */
 #invModal .modal-box{max-width:480px}
@@ -646,6 +646,7 @@ body.in-conv #paneEmpty{visibility:hidden}
 :root[data-look="term"] .tile,:root[data-look="term"] .card{border:1px solid var(--hair);box-shadow:none}
 :root[data-look="term"] ::selection{background:var(--ink);color:var(--bg)}
 :root[data-look="term"] svg.rig.dotted{opacity:0!important}
+svg.rig.dotting{filter:grayscale(1)}
 canvas.dots{position:absolute;z-index:1;pointer-events:none;display:block}
 :root[data-look="term"] .tile .ic{background:transparent;color:var(--ink);border:1px solid var(--hair2)}
 :root[data-look="term"] .ava{background-color:var(--raise2)!important;color:var(--ink)!important;border:1px solid var(--hair2)}

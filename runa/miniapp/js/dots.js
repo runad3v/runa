@@ -43,7 +43,7 @@
     var cv = document.createElement('canvas');
     cv.className = 'dots'; cv.setAttribute('aria-hidden', 'true');
     host.appendChild(cv);
-    svg.classList.add('dotted');
+    svg.classList.add('dotting');                                             // пока нет первого кадра точек, видна сама кукла
     var it = { svg: svg, host: host, cv: cv, img: new Image(), busy: false, vis: true, t: 0, small: document.createElement('canvas'), dirty: true, last: '' };
     it.img.onload = function () { draw(it); it.busy = false; };
     it.img.onerror = function () { it.busy = false; };
@@ -55,7 +55,7 @@
   function detach(it) {
     io.unobserve(it.svg);
     ro.unobserve(it.svg);
-    it.svg.classList.remove('dotted');
+    it.svg.classList.remove('dotted', 'dotting');
     if (it.cv.parentNode) it.cv.parentNode.removeChild(it.cv);
     it.cv.width = it.small.width = 0;                                         // Safari держит память холста, пока её не отпустят
     it.img.onload = it.img.onerror = null;
@@ -104,7 +104,7 @@
     it.busy = true; it.sent = now;
     it.img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x);
   }
-  function draw(it) { if (!paint(it.img, it.n, it.nh, it.small, it.cv, it.ink || INK)) fallback(it); else if (!it.painted) { it.painted = true; it.cv.dataset.painted = '1'; } }
+  function draw(it) { if (!paint(it.img, it.n, it.nh, it.small, it.cv, it.ink || INK)) fallback(it); else if (!it.painted) { it.painted = true; it.cv.dataset.painted = '1'; it.svg.classList.replace('dotting', 'dotted'); } }
   function paint(img, n, nh, sm, cv, col) {
     if (sm.width !== n || sm.height !== nh) { sm.width = n; sm.height = nh; }
     var sx = sm.getContext('2d', { willReadFrequently: true }), g = cv.getContext('2d'), px;
